@@ -7,7 +7,7 @@ import React, {
   forwardRef,
   useImperativeHandle,
 } from "react";
-import { Minus, Plus, Scan } from "lucide-react";
+import { Minus, Plus, Scan, BoxSelect } from "lucide-react";
 import { get, prefKey } from "./store";
 import {
   build,
@@ -31,6 +31,7 @@ type Props = {
   active: string;
   count: string;
   editor: boolean;
+  moveGroup: (points: Map<string, Pt>) => void;
   moveNode: (key: string, point: Pt) => void;
   join: (a: string, b: string) => void;
 
@@ -51,6 +52,9 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
     () => get(prefKey + ".arrows") === "true",
   );
   const showArrows = useRef(arrows);
+  const [selectMode, select] = useState(false);
+  const modeRef = useRef(false);
+  const outline = useRef<HTMLDivElement>(null);
   const [manual, setManual] = useState(false);
   const [pct, Pct] = useState(100);
   const [detail, detailSet] = useState(() => Number(get(labelKey) ?? 50));
@@ -117,6 +121,34 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       );
     }
     const pointers = new Map<number, Pt>();
+    const selected = new Set<string>();
+    let corner: Pt | null = null;
+    const starts = new Map<string, Pt>();
+    function endBox() {
+      corner = null;
+      if (outline.current) outline.current.hidden = true;
+    }
+    function cancel() {
+      endBox();
+      starts.clear();
+      selected.clear();
+      drag = null;
+      wire = null;
+      stop();
+      modeRef.current = false;
+      select(false);
+    }
+    function escape(e: KeyboardEvent) {
+      if (
+        e.key === "Escape" &&
+        (selected.size || corner || modeRef.current) &&
+        !(e.target as HTMLElement)?.closest("input,textarea,dialog")
+      ) {
+        e.stopPropagation();
+        cancel();
+      }
+    }
+    window.addEventListener("keydown", escape, true);
     let drag: { id: string; start: Pt; old: Pt; moved: boolean } | null = null;
     const queued = () => {
       if (!disposed && !raf) raf = requestAnimationFrame(paint);
@@ -225,6 +257,10 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
               : p.color,
           );
         }
+        e.classList.toggle(
+          "multi",
+          latest.current.editor && selected.has(p.id),
+        );
         e.classList.toggle("picked", p.id === latest.current.active);
         e.classList.toggle("lit", lit);
         e.classList.toggle("nearby", !!nbs?.has(p.id));
@@ -550,7 +586,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       );
     }
     function wheel(e: WheelEvent) {
-      if ((e.target as HTMLElement).closest("nav")) return;
+      if ((e.target as HTMLElement).closest("nav,.boxSelect")) return;
       e.preventDefault();
       const p = local(e);
       zoom(
@@ -580,7 +616,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       const drawing = e.button === 2 && latest.current.editor && !!target(e);
       if (
         (!drawing && e.button !== 0) ||
-        (e.target as HTMLElement).closest("nav")
+        (e.target as HTMLElement).closest("nav,.boxSelect")
       )
         return;
       goalZ = z;
@@ -594,6 +630,8 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       root.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, v);
       if (pointers.size > 1) {
+        endBox();
+        starts.clear();
         drag = null;
         wire = null;
         stop();
@@ -602,6 +640,26 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       }
       const id = target(e),
         n = w.byId.get(id);
+      starts.clear();
+      if (latest.current.editor && !drawing) {
+        if (!id && (e.shiftKey || modeRef.current)) {
+          selected.clear();
+          corner = v;
+          drag = null;
+          hover = "";
+          queued();
+          return;
+        }
+        if (!selected.has(id)) {
+          selected.clear();
+          queued();
+        }
+        if (selected.has(id))
+          for (const k of selected) {
+            const p = w.byId.get(k);
+            if (p) starts.set(k, { x: p.x, y: p.y });
+          }
+      }
       drag = {
         id,
         start: v,
@@ -644,6 +702,33 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         queued();
         return;
       }
+      if (corner) {
+        const x = Math.min(v.x, corner.x),
+          y = Math.min(v.y, corner.y),
+          width = Math.abs(v.x - corner.x),
+          height = Math.abs(v.y - corner.y);
+        const box = outline.current!;
+        box.hidden = false;
+        box.style.cssText =
+          "left:" +
+          x +
+          "px;top:" +
+          y +
+          "px;width:" +
+          width +
+          "px;height:" +
+          height +
+          "px";
+        selected.clear();
+        for (const n of w.points) {
+          const a = ox + sx(n) * z,
+            b = oy + sy(n) * z;
+          if (a >= x && a <= x + width && b >= y && b <= y + height)
+            selected.add(n.id);
+        }
+        queued();
+        return;
+      }
       if (!drag) return;
       const dx = v.x - drag.start.x,
         dy = v.y - drag.start.y;
@@ -657,6 +742,13 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       } else {
         const shift = inverse(dx / z, dy / z);
 
+        for (const [key, start] of starts) {
+          const p = w.byId.get(key);
+          if (p) {
+            p.x = start.x + shift.x;
+            p.y = start.y + shift.y;
+          }
+        }
         pin = n;
         n.x = drag.old.x + shift.x;
         n.y = drag.old.y + shift.y;
@@ -667,6 +759,14 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
     function up(e: PointerEvent) {
       if (!pointers.has(e.pointerId)) return;
       pointers.delete(e.pointerId);
+      if (corner) {
+        endBox();
+        if (e.type !== "pointerup") selected.clear();
+        modeRef.current = false;
+        select(false);
+        queued();
+        return;
+      }
       root.classList.remove("grabbing");
       if (wire) {
         const dest = at(e);
@@ -682,7 +782,14 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         latest.current.onPick(drag.id);
       if (pin) {
         if (latest.current.editor) {
-          if (e.type === "pointerup")
+          if (e.type === "pointerup" && starts.size > 1) {
+            const moved = new Map<string, Pt>();
+            for (const k of starts.keys()) {
+              const n = w.byId.get(k);
+              if (n) moved.set(k, { x: n.x, y: n.y });
+            }
+            latest.current.moveGroup(moved);
+          } else if (e.type === "pointerup")
             latest.current.moveNode(pin.id, { x: pin.x, y: pin.y });
           else stop();
         } else run();
@@ -699,7 +806,8 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       [
         "touchend",
         (e: TouchEvent) => {
-          if (e.cancelable) e.preventDefault();
+          if (e.cancelable && !(e.target as HTMLElement).closest(".boxSelect"))
+            e.preventDefault();
         },
       ],
       ["pointerdown", down],
@@ -729,8 +837,10 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       zoom: (n: number) => zoom(n, W / 2, H / 2, true),
       queue: queued,
       update() {
+        if (!latest.current.editor) cancel();
         const prev = w;
         w = build(latest.current.data);
+        for (const k of selected) if (!w.byId.has(k)) selected.delete(k);
         const now = performance.now();
         if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
           for (const p of w.points) {
@@ -746,6 +856,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       },
     };
     return () => {
+      window.removeEventListener("keydown", escape, true);
       disposed = true;
       ro.disconnect();
       for (const [name, fn] of bindings) root.removeEventListener(name, fn);
@@ -770,6 +881,22 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       }}
     >
       <canvas ref={canvas} />
+      <div hidden ref={outline} className="selectionRect" />
+      {props.editor && (
+        <button
+          className="boxSelect"
+          aria-pressed={selectMode}
+          title="выделить рамкой · Shift + перетаскивание"
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
+          onClick={() => {
+            modeRef.current = !modeRef.current;
+            select(modeRef.current);
+          }}
+        >
+          <BoxSelect />
+        </button>
+      )}
       {React.useMemo(
         () =>
           props.data.map((t) => {

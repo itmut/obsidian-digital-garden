@@ -1975,3 +1975,46 @@ dialog.authorize {
     overscroll-behavior: contain;
   }
 }
+.selectionRect {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid #ff756b;
+  background: #ff655c1c;
+  z-index: 6;
+}
+.dot.multi .tile {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px #ff655c;
+}
+.dot.multi {
+  opacity: 1;
+}
+.boxSelect {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 8;
+  background: var(--btn);
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.boxSelect[aria-pressed="true"] {
+  background: var(--red);
+  color: #111;
+}
+.board:has(.boxSelect[aria-pressed="true"]) {
+  cursor: crosshair;
+}
+dialog.authorize {
+  overflow-wrap: anywhere;
+  max-height: 92dvh;
+  overflow: auto;
+}
+dialog.authorize button {
+  background: #32343c;
+  color: white;
+}

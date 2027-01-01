@@ -27,7 +27,7 @@ function authorize(): Promise<string> {
     const box = document.createElement("dialog");
     box.className = "authorize";
     box.innerHTML =
-      '<form><strong>публикация в github</strong><p>черновик сохранён в этом браузере. чтобы обновить атлас для всех, нужен ключ github для itmut/obsidian-digital-garden.</p><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">создать ключ на github ↗</a><p>only select repositories → obsidian-digital-garden → contents → read and write. ключ действует здесь до выхода или перезагрузки вкладки.</p><input required type="password" placeholder="github_pat_…" autocomplete="off" aria-label="ключ github"><p>все темы и фото станут публичными и останутся в истории репозитория.</p><div><button type="button">отмена</button><button class="accent">опубликовать</button></div></form>';
+      '<form><strong>публикация в github</strong><p>черновик сохранён в этом браузере. чтобы обновить атлас для всех, нужен ключ github для itmut/obsidian-digital-garden.</p><a href="https://github.com/settings/personal-access-tokens/new?name=coss-atlas&amp;target_name=itmut&amp;contents=write" target="_blank" rel="noopener noreferrer">создать ключ на github ↗</a><p>only select repositories → obsidian-digital-garden → contents → read and write. ключ действует здесь до выхода или перезагрузки вкладки.</p><input required type="password" placeholder="github_pat_…" autocomplete="off" aria-label="ключ github"><p>все темы и фото станут публичными и останутся в истории репозитория.</p><div><button type="button">отмена</button><button class="accent">опубликовать</button></div></form>';
     document.body.append(box);
     const field = box.querySelector("input")!;
     box.querySelector("button")!.onclick = () => box.close();
@@ -76,13 +76,44 @@ export async function publish(data: unknown, base: string) {
   });
   if (!response.ok) {
     forget();
-    throw Error(
+    const info = await response.json().catch(() => ({}));
+    const msg = String(info?.message || "")
+      .replace(/github_pat_[a-zA-Z0-9_]+/g, "…")
+      .slice(0, 350);
+    const reason =
       response.status === 409
-        ? "в github уже другая версия. экспортируй черновик перед переносом правок"
-        : "github не подтвердил запись (" +
-            response.status +
-            "). проверь ключ и права. черновик сохранён",
-    );
+        ? "файл уже изменился. сравни версии перед публикацией"
+        : response.status === 401
+          ? "ключ недействителен или истёк"
+          : /rate limit/i.test(msg)
+            ? "лимит запросов. повтори позже"
+            : /protected|rule violation|pull request/i.test(msg)
+              ? "правила ветки main запрещают прямую запись"
+              : /resource not accessible|permission|write access/i.test(msg)
+                ? "проверь доступ ключа к obsidian-digital-garden и Contents → Read and write"
+                : "запись отклонена";
+    const title = "GitHub " + response.status + " · " + reason;
+    const box = document.createElement("dialog");
+    box.className = "authorize";
+    box.innerHTML =
+      '<strong></strong><p></p><p>черновик сохранён в этом браузере. повторное сохранение запросит ключ заново.</p><a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener noreferrer">проверить права ключа ↗</a><p>запасной способ — скачай atlas.json и загрузи его в docs через github. проверь изменения перед подтверждением. все темы и фото станут публичными.</p><button>скачать atlas.json</button> <a href="https://github.com/itmut/obsidian-digital-garden/upload/main/docs" target="_blank" rel="noopener noreferrer">открыть загрузку ↗</a><p><button>закрыть</button></p>';
+    box.querySelector("strong")!.textContent = title;
+    box.querySelector("p")!.textContent = msg;
+    box.querySelector("button")!.onclick = () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(
+        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+      );
+      a.download = "atlas.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    };
+    box.querySelector("p button")!.addEventListener("click", () => box.close());
+    box.onclose = () => box.remove();
+    box.onkeydown = (e) => e.stopPropagation();
+    document.body.append(box);
+    box.showModal();
+    throw Error(title + " · черновик сохранён");
   }
   const result = await response.json();
   if (!result.commit?.sha || !result.content?.sha)

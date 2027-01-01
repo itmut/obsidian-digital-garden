@@ -529,6 +529,14 @@ function App() {
             data={items}
             active={cur?.id || ""}
             editor={edit}
+            moveGroup={(points) => {
+              if (edit)
+                changed(
+                  data.current.map((t) =>
+                    points.has(t.id) ? { ...t, ...points.get(t.id)! } : t,
+                  ),
+                );
+            }}
             moveNode={(key, point) => {
               if (edit) patch(key, point);
             }}

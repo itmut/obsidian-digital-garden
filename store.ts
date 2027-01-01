@@ -102,6 +102,18 @@ export async function load(edit: boolean): Promise<RecordSet> {
       const rec = (await readLocal()) as RecordSet & { base?: string };
       if (rec.base) {
         base = rec.base;
+        // A manual upload can have identical content with different JSON formatting.
+        const draftBase = base;
+        void live()
+          .then((remote) => {
+            if (
+              base === draftBase &&
+              remote.base !== draftBase &&
+              JSON.stringify(rec.data) === JSON.stringify(remote.data)
+            )
+              base = remote.base;
+          })
+          .catch(() => {});
         return rec;
       }
     }
