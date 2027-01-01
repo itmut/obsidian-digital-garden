@@ -217,32 +217,11 @@ export function Links({
   const [page, P] = useState(0),
     [q, Q] = useState("");
   const list = q ? search(items, q) : items,
-    pg = Math.min(page, Math.max(0, Math.ceil(list.length / 5) - 1));
+    pg = Math.min(page, Math.max(0, Math.ceil(list.length / 6) - 1));
   return (
     <div className="near">
-      <div className="legend">
-        связанные темы · {items.length}
-        {list.length > 5 && (
-          <div>
-            <button
-              title="предыдущие связи"
-              disabled={pg === 0}
-              onClick={() => P(pg - 1)}
-            >
-              <ChevronLeft />
-            </button>
-            {pg + 1}/{Math.ceil(list.length / 5)}
-            <button
-              title="следующие связи"
-              disabled={(pg + 1) * 5 >= list.length}
-              onClick={() => P(pg + 1)}
-            >
-              <ChevronRight />
-            </button>
-          </div>
-        )}
-      </div>
-      {items.length > 5 && (
+      <div className="legend">связанные темы · {items.length}</div>
+      {items.length > 6 && (
         <input
           placeholder="фильтр по связанным"
           value={q}
@@ -252,20 +231,41 @@ export function Links({
           }}
         />
       )}
-      {list.slice(pg * 5, pg * 5 + 5).map((n) => (
-        <div key={n.id} className="connected">
-          <button onClick={() => open(n)}>
-            <Swatch t={n} />
-            <span>{n.title}</span>
-            <ArrowUpRight />
+      {list.length > 6 && (
+        <div className="pages">
+          <button
+            title="предыдущие связи"
+            disabled={pg === 0}
+            onClick={() => P(pg - 1)}
+          >
+            <ChevronLeft />
           </button>
-          {edit && (
-            <button title="разъединить" onClick={() => remove(n)}>
-              <Unlink />
-            </button>
-          )}
+          {pg + 1}/{Math.ceil(list.length / 6)}
+          <button
+            title="следующие связи"
+            disabled={(pg + 1) * 6 >= list.length}
+            onClick={() => P(pg + 1)}
+          >
+            <ChevronRight />
+          </button>
         </div>
-      ))}
+      )}
+      <div className="pairs">
+        {list.slice(pg * 6, pg * 6 + 6).map((n) => (
+          <div key={n.id} className="connected">
+            <button onClick={() => open(n)}>
+              <Swatch t={n} />
+              <span>{n.title}</span>
+              <ArrowUpRight />
+            </button>
+            {edit && (
+              <button title="разъединить" onClick={() => remove(n)}>
+                <Unlink />
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
       {!list.length && <p>{q ? "совпадений нет" : "пока нет связей"}</p>}
     </div>
   );

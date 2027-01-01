@@ -108,7 +108,7 @@ async function run() {
     await page.mouse.move(original.x, original.y);
     await page.mouse.down();
     await page.mouse.move(original.x + 172, original.y - 30, { steps: 10 });
-    await page.waitForTimeout(100);
+    await page.waitForTimeout(320);
     assert(distance(await pt(2), start) > 6);
     assert(distance(await pt(0), original) > 150);
     await page.mouse.up();
@@ -395,7 +395,7 @@ async function run() {
     );
     await q.fill("тема 199");
     await q.press("Enter");
-    await page.waitForTimeout(100);
+    await page.waitForTimeout(320);
     assert((await w()) > size);
     assert.equal(await el(".connected").count(), 3);
     await q.fill("тема 199");
@@ -404,15 +404,15 @@ async function run() {
       .filter({ hasText: "тема 199" })
       .getByTitle("разъединить")
       .click();
-    await page.waitForTimeout(100);
+    await page.waitForTimeout(320);
     assert(Math.abs((await w()) - size) < 0.01);
     for (let i = 170; i < 177; i++) {
       await q.fill("тема " + i);
       await q.press("Enter");
     }
-    assert.equal(await el(".connected").count(), 5);
+    assert.equal(await el(".connected").count(), 6);
     await click("следующие связи");
-    assert.equal(await el(".connected").count(), 4);
+    assert.equal(await el(".connected").count(), 3);
     await el(".near>input").fill("176");
     assert.equal(await el(".connected").count(), 1);
     await page.keyboard.press("Control+s");
@@ -428,11 +428,12 @@ async function run() {
       () => document.querySelector(".saved span").innerText === "сохранено",
     );
     await click("действия");
-    await el(".popup").getByText("история версий").click();
-    await el(".popup>button").last().click();
-    await byId(0).waitFor();
-    assert.equal(await el(".dot").count(), initial.length);
-    await click("действия");
+    assert.equal(
+      await el(".popup")
+        .getByText(/история версий|тема без связи/)
+        .count(),
+      0,
+    );
     await el(".popup").getByText("выйти из редактора").click();
     await page.waitForSelector("main:not(.admin) .dot");
     assert.equal(await el(".dot").count(), initial.length + 1);
@@ -448,7 +449,9 @@ async function run() {
         ),
       );
     }
-    console.log("ok: inline images, palette, history, logout, desktop widths");
+    console.log(
+      "ok: inline images, palette, compact menu, logout, desktop widths",
+    );
     assert.deepEqual(errors, []);
   } finally {
     if (browser) await browser.close();

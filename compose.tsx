@@ -267,6 +267,7 @@ export function Article({ t, patch, onZoom, notify }: Props) {
     <div ref={el} className="article">
       {patch && pics[cut] && (
         <Crop
+          owner={t.id}
           src={pics[cut].src}
           width={pics[cut].width || 100}
           cancel={() => C(-1)}
@@ -550,6 +551,7 @@ export function Photo({
     <div className="nodephoto">
       {url && (
         <Crop
+          owner={topic.id}
           square
           src={url}
           width={100}
@@ -560,12 +562,21 @@ export function Photo({
           }}
         />
       )}
+      {topic.cover && (
+        <button
+          className="recrop"
+          title="кадрировать фото узла"
+          onClick={() => setUrl(topic.cover!)}
+        >
+          <img alt="" src={topic.cover} />
+        </button>
+      )}
       <button
         className="upload"
         title={topic.cover ? "заменить фото узла" : "загрузить фото узла"}
         onClick={() => file.current?.click()}
       >
-        {topic.cover ? <img src={topic.cover} alt="" /> : <ImagePlus />}
+        {!topic.cover && <ImagePlus />}
         {topic.cover ? "заменить" : "фото узла"}
       </button>
       {topic.cover && (

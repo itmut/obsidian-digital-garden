@@ -59,7 +59,6 @@ function App() {
     [error, F] = useState(""),
     [busy, B] = useState(false),
     [toast, Z] = useState(""),
-    [versions, H] = useState<Version[]>([]),
     [image, V] = useState(""),
     [preview, P] = useState(false);
   const edit = admin && !preview,
@@ -97,7 +96,9 @@ function App() {
     S(rows);
     if (reset) R((v) => v + 1);
   }
+  const localTimer = useRef(0);
   function local() {
+    clearTimeout(localTimer.current);
     try {
       localStorage.setItem(
         draftKey,
@@ -111,7 +112,9 @@ function App() {
     if (!admin) return;
     update(rows, reset);
     dirty.current = true;
-    local();
+    clearTimeout(localTimer.current);
+    if (field) localTimer.current = window.setTimeout(local, 180);
+    else local();
     M("есть правки");
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => save(), 920);
@@ -134,7 +137,7 @@ function App() {
     const rec = await load(owner);
     rev.current = rec.id;
     A(owner);
-    H(rec.history);
+
     update(rec.data, true);
     const l = get(draftKey);
     if (owner && l) {
@@ -176,17 +179,12 @@ function App() {
     try {
       const out = await commit(rev.current, rows, pub, restore);
       rev.current = out.id;
-      H((prev) =>
-        [
-          { id: out.id, stamp: new Date().toISOString(), pub: +pub },
-          ...prev,
-        ].slice(0, demo ? 25 : 50),
-      );
       if (restore && out.data) {
         open("");
         update(out.data, true);
       }
       if (restore || rows === data.current) {
+        clearTimeout(localTimer.current);
         dirty.current = false;
         try {
           localStorage.removeItem(draftKey);
@@ -252,6 +250,7 @@ function App() {
     const before = (e: BeforeUnloadEvent) => {
       map.current?.flush();
       if (dirty.current) {
+        local();
         e.preventDefault();
         e.returnValue = "";
       }
@@ -436,11 +435,7 @@ function App() {
         <div className="bar">
           {edit && (
             <>
-              <button
-                className="add"
-                title="новая тема"
-                onClick={() => add(cur || items[0])}
-              >
+              <button className="add" title="новая тема" onClick={() => add()}>
                 <Plus />
               </button>
               <button
@@ -471,87 +466,46 @@ function App() {
         <>
           <div className="cover" onClick={() => U("")} />
           <div className="popup">
-            {menu === "history" ? (
-              <>
-                <h3>
-                  <button onClick={() => U("more")}>
-                    <ChevronLeft />
-                    версии
-                  </button>
-                </h3>
-                {versions.map((v) => (
-                  <button
-                    key={v.id}
-                    disabled={busy}
-                    onClick={() => {
-                      if (confirm("заменить черновик этой версией?")) {
-                        save(false, v.id);
-                        U("");
-                      }
-                    }}
-                  >
-                    №{v.id}　
-                    {new Date(
-                      v.stamp.includes("T")
-                        ? v.stamp
-                        : v.stamp.replace(" ", "T") + "Z",
-                    ).toLocaleString("ru")}
-                    {v.pub ? <Check /> : null}
-                  </button>
-                ))}
-              </>
-            ) : (
-              <>
-                <button onClick={() => add()}>
-                  <Plus />
-                  тема без связи
-                </button>
-                <button onClick={glance}>
-                  <Eye />
-                  предпросмотр черновика
-                </button>
-                <button onClick={() => U("history")}>
-                  <History />
-                  история версий
-                </button>
-                <button onClick={download}>
-                  <Download />
-                  экспорт json
-                </button>
-                <button onClick={() => file.current?.click()}>
-                  {busy ? <Loader /> : <Upload />}
-                  импорт json
-                </button>
-                <input
-                  hidden
-                  ref={file}
-                  type="file"
-                  accept=".json"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) importData(f);
-                    e.target.value = "";
-                  }}
-                />
-                <button
-                  className="danger"
-                  onClick={async () => {
-                    map.current?.flush();
-                    if (dirty.current || working.current)
-                      return notify("дождись сохранения");
-                    try {
-                      await logout();
-                      location.reload();
-                    } catch {
-                      notify("выход не подтверждён сервером");
-                    }
-                  }}
-                >
-                  <LogOut />
-                  выйти из редактора
-                </button>
-              </>
-            )}
+            <button onClick={glance}>
+              <Eye />
+              предпросмотр черновика
+            </button>
+            <button onClick={download}>
+              <Download />
+              экспорт json
+            </button>
+            <button onClick={() => file.current?.click()}>
+              {busy ? <Loader /> : <Upload />}
+              импорт json
+            </button>
+            <input
+              hidden
+              ref={file}
+              type="file"
+              accept=".json"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) importData(f);
+                e.target.value = "";
+              }}
+            />
+            <button
+              className="danger"
+              onClick={async () => {
+                map.current?.flush();
+                if (dirty.current || working.current)
+                  return notify("дождись сохранения");
+                try {
+                  await logout();
+                  location.reload();
+                } catch {
+                  notify("выход не подтверждён сервером");
+                }
+              }}
+            >
+              <LogOut />
+              выйти из редактора
+            </button>
           </div>
         </>
       )}
@@ -590,30 +544,57 @@ function App() {
         )}
         {cur && (
           <aside key={"topic:" + id}>
-            <div className="panelTop">
-              <small>
-                <Swatch t={cur} />
-                {edit ? "правка темы" : cur.group || "тема"}
-              </small>
-              <div>
-                <button title="закрыть" onClick={() => open("")}>
-                  <X />
-                </button>
+            {!edit && (
+              <div className="panelTop">
+                <small>
+                  <Swatch t={cur} />
+                  {cur.group || "тема"}
+                </small>
+                <div>
+                  <button title="закрыть" onClick={() => open("")}>
+                    <X />
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
             <div className="inner">
               {edit ? (
                 <>
-                  <input
-                    className="titleInput"
-                    aria-label="название"
-                    maxLength={180}
-                    placeholder="название темы"
-                    value={cur.title}
-                    onChange={(e) =>
-                      patch(id, { title: e.target.value }, id + "title")
-                    }
-                  />
+                  <div className="topicHead">
+                    <input
+                      className="titleInput"
+                      aria-label="название"
+                      maxLength={180}
+                      placeholder="название темы"
+                      value={cur.title}
+                      onChange={(e) =>
+                        patch(id, { title: e.target.value }, id + "title")
+                      }
+                    />
+                    <button
+                      className="danger"
+                      title="удалить тему"
+                      disabled={items.length < 2}
+                      onClick={() => {
+                        if (confirm("удалить «" + cur.title + "» и связи?")) {
+                          changed(
+                            data.current
+                              .filter((t) => t.id !== id)
+                              .map((t) => ({
+                                ...t,
+                                links: t.links.filter((l) => l !== id),
+                              })),
+                          );
+                          open("");
+                        }
+                      }}
+                    >
+                      <Trash2 />
+                    </button>
+                    <button title="закрыть" onClick={() => open("")}>
+                      <X />
+                    </button>
+                  </div>
                   <div className="meta">
                     <Sections
                       topic={cur}
@@ -687,34 +668,7 @@ function App() {
                 />
               )}
             </div>
-            {edit ? (
-              <div className="bottom">
-                <button onClick={() => add(cur)}>
-                  <Plus />
-                  дочерняя тема
-                </button>
-                <button
-                  className="danger"
-                  title="удалить тему"
-                  disabled={items.length < 2}
-                  onClick={() => {
-                    if (confirm("удалить «" + cur.title + "» и связи?")) {
-                      changed(
-                        data.current
-                          .filter((t) => t.id !== id)
-                          .map((t) => ({
-                            ...t,
-                            links: t.links.filter((l) => l !== id),
-                          })),
-                      );
-                      open("");
-                    }
-                  }}
-                >
-                  <Trash2 />
-                </button>
-              </div>
-            ) : (
+            {!edit && (
               <div className="bottom">
                 <button
                   onClick={() =>

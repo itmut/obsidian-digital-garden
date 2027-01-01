@@ -1576,5 +1576,139 @@ header .saved {
     top: 60px;
   }
 }
-dialog.authorize{color:var(--fg,#eee);background:#191a20;max-width:min(440px,92vw);border:1px solid #444;border-radius:16px;padding:24px;font-size:14px;line-height:1.55}
-.authorize::backdrop{background:#000a}.authorize strong{font-size:21px;color:white}.authorize p{color:#ccc}.authorize a{color:#ff8279}.authorize input{width:100%;padding:12px;background:#111217;border-radius:8px;color:white}.authorize form>div{display:flex;justify-content:end;gap:12px}
+dialog.authorize {
+  color: var(--fg, #eee);
+  background: #191a20;
+  max-width: min(440px, 92vw);
+  border: 1px solid #444;
+  border-radius: 16px;
+  padding: 24px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.authorize::backdrop {
+  background: #000a;
+}
+.authorize strong {
+  font-size: 21px;
+  color: white;
+}
+.authorize p {
+  color: #ccc;
+}
+.authorize a {
+  color: #ff8279;
+}
+.authorize input {
+  width: 100%;
+  padding: 12px;
+  background: #111217;
+  border-radius: 8px;
+  color: white;
+}
+.authorize form > div {
+  display: flex;
+  justify-content: end;
+  gap: 12px;
+}
+.edit .inner {
+  padding: 16px var(--g);
+  min-height: 0;
+}
+.topicHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.inner .topicHead .titleInput {
+  min-width: 0;
+  margin: 0;
+  flex: 1;
+}
+.topicHead button {
+  padding: 6px;
+  min-height: 32px;
+  color: var(--muted);
+}
+.topicHead .danger {
+  margin-right: 15px;
+}
+.topicHead .danger:hover {
+  color: var(--red);
+}
+.pairs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 10px;
+}
+.near .pairs .connected {
+  width: 100%;
+  margin: 0;
+  min-width: 0;
+}
+.near .pairs .connected button:first-child {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 4px;
+  gap: 6px;
+}
+.pairs .connected button span + span {
+  white-space: nowrap;
+  min-width: 0;
+}
+.pairs .connected .swatch,
+.pairs .connected svg {
+  flex: none;
+}
+.near .pages {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  color: var(--muted);
+  gap: 10px;
+  font-size: 12px;
+  margin: 3px 0;
+}
+.pages button {
+  min-height: 26px;
+  padding: 3px 8px;
+}
+.near > input {
+  width: 100%;
+  margin: 2px 0;
+}
+.edit .inner > .article {
+  min-height: 130px;
+  flex: 1 0 130px;
+}
+.edit .story {
+  min-height: 80px;
+}
+.edit .story > textarea:only-child {
+  min-height: calc(100% - 1px);
+}
+.crop section {
+  width: min(920px, 95vw);
+  padding: 16px;
+}
+.crop canvas {
+  width: auto;
+  height: auto;
+  max-height: calc(94vh - 222px);
+  background: #292a2f;
+}
+.crop p {
+  margin: 8px 0;
+}
+.story figure img,
+.prose figure img {
+  height: auto;
+  max-width: 100%;
+  object-fit: contain;
+  margin: auto;
+}
+.nodephoto .recrop {
+  padding: 4px;
+  min-width: 28px;
+}

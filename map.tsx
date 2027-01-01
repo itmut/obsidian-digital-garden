@@ -117,6 +117,19 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       motion = 60;
       queued();
     }
+    const growth = new Map<string, { from: number; start: number }>();
+    function radius(p: Particle, now: number) {
+      const target = size(p.degree),
+        g = growth.get(p.id);
+      if (!g) return target;
+      const progress = Math.min(1, (now - g.start) / 230);
+      if (progress >= 1) {
+        growth.delete(p.id);
+        return target;
+      }
+      queued();
+      return target + (g.from - target) * (1 - progress) ** 3;
+    }
     function paint() {
       raf = 0;
       if (motion) {
@@ -130,11 +143,32 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       c.clearRect(0, 0, W, H);
       if (Math.round(z * 100) !== lastPct) Pct((lastPct = Math.round(z * 100)));
       const scale = Math.pow(z, 0.88);
-      const rsize = (p: Particle) => Math.max(4, size(p.degree) * scale);
+      const now = performance.now();
+      const rsize = (p: Particle) => Math.max(4, radius(p, now) * scale);
       const X = (n: Pt) => ox + sx(n) * z,
         Y = (n: Pt) => oy + sy(n) * z;
-      const labels: Box[] = [],
-        masks: (Box & { alpha: number })[] = [];
+      const cells = new Map<number, Box[]>();
+      function visit(box: Box, add = false) {
+        for (
+          let i = Math.floor((box.x - box.w / 2 - 3) / 100);
+          i <= Math.floor((box.x + box.w / 2 + 3) / 100);
+          i++
+        )
+          for (
+            let j = Math.floor((box.y - box.h / 2 - 3) / 60);
+            j <= Math.floor((box.y + box.h / 2 + 3) / 60);
+            j++
+          ) {
+            const k = i * 100000 + j,
+              b = cells.get(k);
+            if (add) {
+              if (b) b.push(box);
+              else cells.set(k, [box]);
+            } else if (b?.some((o) => inside(o, box))) return true;
+          }
+        return false;
+      }
+      const masks: (Box & { alpha: number })[] = [];
       const positions: {
         p: Particle;
         s: number;
@@ -174,7 +208,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         e.classList.toggle("hub", p.degree >= 3);
 
         e.style.zIndex = lit ? "4" : nbs?.has(p.id) ? "3" : "1";
-        labels.push({ x, y, w: s, h: s });
+        visit({ x, y, w: s, h: s }, true);
         positions.push({ p, s, e, lit });
       }
       for (const edge of w.edges) {
@@ -309,11 +343,11 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
           m = c.measureText(title).width,
           ww = Math.min(max, m + 6),
           hh = font * 1.32 * (m + 6 > max ? 2 : 1);
-        const off = s / 2 + 2 + hh / 2;
+        const off = s / 2 + 4.1 + hh / 2;
         const candidates = [
           [0, off],
           [0, -off],
-          [s * 0.5 + ww * 0.5 + 4, 0],
+          [s * 0.5 + ww * 0.5 + 5.1, 0],
           [-s * 0.5 - ww * 0.5 - 4, 0],
         ];
         const valid = candidates.filter(
@@ -322,11 +356,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
             x + a + ww / 2 <= W - 3 &&
             y + b - hh / 2 >= 3 &&
             y + b + hh / 2 <= H - 3 &&
-            !labels.some(
-              (box) =>
-                (box.x !== x || box.y !== y) &&
-                inside(box, { x: x + a, y: y + b, w: ww, h: hh }),
-            ),
+            !visit({ x: x + a, y: y + b, w: ww, h: hh }),
         );
         const clear = valid.find(([a, b]) => {
           for (const k of w.neighbors.get(p.id) || []) {
@@ -350,7 +380,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
           continue;
         }
         const rect = { x: x + place[0], y: y + place[1], w: ww, h: hh };
-        labels.push(rect);
+        visit(rect, true);
         if (!clear) masks.push({ ...rect, alpha });
         label.style.cssText =
           "display:-webkit-box;max-width:" +
@@ -621,7 +651,16 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       zoom: (n: number) => zoom(n, W / 2, H / 2, true),
       queue: queued,
       update() {
+        const prev = w;
         w = build(latest.current.data);
+        const now = performance.now();
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+          for (const p of w.points) {
+            const old = prev.byId.get(p.id);
+            if (old && old.degree !== p.degree)
+              growth.set(p.id, { from: radius(old, now), start: now });
+          }
+        for (const id of growth.keys()) if (!w.byId.has(id)) growth.delete(id);
         pin = undefined;
         motion = 0;
         wire = null;

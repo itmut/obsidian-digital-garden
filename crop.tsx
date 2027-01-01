@@ -1,13 +1,16 @@
+import { original } from "./originals";
 import React, { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 type Point = { x: number; y: number };
 export function Crop({
+  owner,
   src,
   width,
   square = false,
   done,
   cancel,
 }: {
+  owner: string;
   src: string;
   width: number;
   square?: boolean;
@@ -21,12 +24,28 @@ export function Crop({
     [free, mode] = useState(false),
     [percent, scale] = useState(width),
     [err, error] = useState("");
+  const [source, show] = useState(src),
+    [full, remember] = useState<Blob>(),
+    [reset, R] = useState(false);
+  useEffect(() => {
+    if (!src.startsWith("blob:"))
+      original(owner, src)
+        .then(remember)
+        .catch(() => {});
+  }, []);
+  useEffect(
+    () => () => {
+      if (source !== src && source.startsWith("blob:"))
+        URL.revokeObjectURL(source);
+    },
+    [source],
+  );
   const [ready, load] = useState(false);
   useEffect(() => {
     const im = img.current;
     im.onload = () => load(true);
     im.onerror = () => error("не удалось открыть фото");
-    im.src = src;
+    im.src = source;
     function esc(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -35,7 +54,7 @@ export function Crop({
     }
     window.addEventListener("keydown", esc, true);
     return () => window.removeEventListener("keydown", esc, true);
-  }, []);
+  }, [source]);
   function shape() {
     const im = img.current,
       w = im.naturalWidth,
@@ -75,9 +94,20 @@ export function Crop({
     c.clip(path);
     c.drawImage(img.current, 0, 0);
     c.restore();
-    c.lineWidth = 2 / r;
-    c.strokeStyle = "#ff635b";
+    const line = (1.6 * w) / Math.max(1, cv.getBoundingClientRect().width);
+    c.lineWidth = line * 2.5;
+    c.strokeStyle = "#000b";
     c.stroke(path);
+    c.lineWidth = line;
+    c.strokeStyle = "#ff846e";
+    c.stroke(path);
+    if (!free && points.length > 1) {
+      const { x, y, a, b } = shape();
+      c.fillStyle = "#fff";
+      for (const i of [x, x + a])
+        for (const j of [y, y + b])
+          c.fillRect(i - line * 2, j - line * 2, line * 4, line * 4);
+    }
   }, [ready, points, free]);
   function pos(e: React.PointerEvent) {
     const r = ref.current!.getBoundingClientRect(),
@@ -91,8 +121,8 @@ export function Crop({
         im.naturalHeight,
     };
   }
-  function save() {
-    if (!points.length && !square) return done(src, percent);
+  async function save() {
+    if (!points.length && !square && !reset) return done(src, percent);
     const { x, y, a, b, path } = shape();
     if (a < 1 || b < 1 || (free && points.length > 0 && points.length < 3))
       return error("выдели область крупнее");
@@ -108,6 +138,13 @@ export function Crop({
     c.drawImage(img.current, 0, 0);
     const url = cv.toDataURL("image/webp", 0.9);
     if (url.length > 1250000) return error("выбери область поменьше");
+    try {
+      await original(owner, url, full || (await (await fetch(src)).blob()));
+    } catch {
+      return error(
+        "не удалось сохранить исходник в браузере. проверь свободное место",
+      );
+    }
     done(url, percent);
   }
   return createPortal(
@@ -135,10 +172,17 @@ export function Crop({
           <button
             onClick={() => {
               set([]);
+              scale(100);
+              mode(false);
+              R(true);
+              if (full && !reset) {
+                load(false);
+                show(URL.createObjectURL(full));
+              }
               error("");
             }}
           >
-            сбросить
+            {full ? "вернуть оригинал" : "сбросить"}
           </button>
         </div>
         <p>
@@ -149,6 +193,7 @@ export function Crop({
         <canvas
           ref={ref}
           onPointerDown={(e) => {
+            if (!ready) return;
             drawing.current = true;
             e.currentTarget.setPointerCapture(e.pointerId);
             set([pos(e)]);
@@ -158,6 +203,13 @@ export function Crop({
             if (drawing.current) {
               const p = pos(e);
               set((old) => (free ? [...old, p] : [old[0], p]));
+            }
+          }}
+          onPointerUp={(e) => {
+            if (drawing.current) {
+              const p = pos(e);
+              set((old) => (free ? [...old, p] : [old[0], p]));
+              drawing.current = false;
             }
           }}
           onLostPointerCapture={() => (drawing.current = false)}
