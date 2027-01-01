@@ -66,8 +66,13 @@ export function Lookup({ items, choose, sign }: Lookup) {
     [expanded, E] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const secret = !!sign && q.startsWith("/edit");
-  const results = secret ? [] : search(items, q, !!sign).slice(0, sign ? 7 : 5);
-  const on = !!q.trim() && !secret && expanded;
+  const directory = !!sign && expanded && !q.trim() && innerWidth <= 760;
+  const results = directory
+    ? items.slice(0, 100)
+    : secret
+      ? []
+      : search(items, q, !!sign).slice(0, sign ? 7 : 5);
+  const on = directory || (!!q.trim() && !secret && expanded);
   const clear = () => {
     Q("");
     C(0);
@@ -182,7 +187,7 @@ export function Lookup({ items, choose, sign }: Lookup) {
                 <Highlight text={n.title} q={q} />
                 <small>
                   {n.group}
-                  {sign && lower(n.body).includes(lower(q))
+                  {sign && !directory && lower(n.body).includes(lower(q))
                     ? " · " +
                       n.body
                         .slice(

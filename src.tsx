@@ -2,6 +2,8 @@ import React, { useLayoutEffect, useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   MoreHorizontal,
+  ChevronsUp,
+  ChevronsDown,
   X,
   Plus,
   Check,
@@ -79,7 +81,9 @@ function App() {
     clearTimeout(notifier.current);
     notifier.current = window.setTimeout(() => Z(""), 3200);
   }
+  const [expanded, expand] = useState(false);
   function open(next: string) {
+    if (!next) expand(false);
     U("");
     if (where() !== next)
       window.history.pushState(
@@ -424,7 +428,14 @@ function App() {
           <div className="total">
             {word(items.length, "тема", "темы", "тем")}
           </div>
-          <Lookup items={items} choose={onPick} sign={sign} />
+          <Lookup
+            items={items}
+            choose={(t) => {
+              expand(false);
+              onPick(t);
+            }}
+            sign={sign}
+          />
         </div>
         <div id="tools" />
         {edit && (
@@ -543,7 +554,17 @@ function App() {
           />
         )}
         {cur && (
-          <aside key={"topic:" + id}>
+          <aside key={"topic:" + id} className={expanded ? "expanded" : ""}>
+            <button
+              className="sheetGrip"
+              aria-expanded={expanded}
+              aria-label={
+                expanded ? "свернуть карточку" : "развернуть карточку"
+              }
+              onClick={() => expand(!expanded)}
+            >
+              {expanded ? <ChevronsDown /> : <ChevronsUp />}
+            </button>
             {!edit && (
               <div className="panelTop">
                 <small>

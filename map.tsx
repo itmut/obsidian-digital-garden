@@ -55,8 +55,12 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
   const [pct, Pct] = useState(100);
   const [detail, detailSet] = useState(() => Number(get(labelKey) ?? 50));
   const detailRef = useRef(detail);
-  const signature = JSON.stringify(
-    props.data.map((t) => [t.id, t.links, tone(t), !!t.cover, t.x, t.y]),
+  const signature = React.useMemo(
+    () =>
+      JSON.stringify(
+        props.data.map((t) => [t.id, t.links, tone(t), !!t.cover, t.x, t.y]),
+      ),
+    [props.data],
   );
   useImperativeHandle(
     ref,
@@ -85,9 +89,23 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       hover = "",
       motion = 0,
       lastPct = 0;
-    const sx = (n: Pt) => n.x,
-      sy = (n: Pt) => n.y;
-    const inverse = (x: number, y: number) => ({ x, y });
+    let portrait = false;
+    const sx = (n: Pt) => (portrait ? -n.y : n.x),
+      sy = (n: Pt) => (portrait ? n.x * 1.14 : n.y);
+    const metrics = new Map<string, number>();
+    function width(text: string, weight: number) {
+      const key = weight + ":" + text;
+      let v = metrics.get(key);
+      if (v === undefined) {
+        c.font = weight + " 100px Manrope, sans-serif";
+        v = c.measureText(text).width / 100;
+        if (metrics.size > 5000) metrics.clear();
+        metrics.set(key, v);
+      }
+      return v;
+    }
+    const inverse = (x: number, y: number) =>
+      portrait ? { x: y / 1.14, y: -x } : { x, y };
     let w = build(latest.current.data),
       pin: Particle | undefined;
     let wire: { source: string; end: Pt; target: string } | null = null;
@@ -130,6 +148,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       queued();
       return target + (g.from - target) * (1 - progress) ** 3;
     }
+    const lastLabel = new WeakMap<HTMLElement, string>();
     function paint() {
       raf = 0;
       if (motion) {
@@ -190,17 +209,22 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         e.style.transform =
           "translate3d(" + x + "px," + y + "px,0) translate(-50%,-50%)";
         e.style.setProperty("--s", s + "px");
-        e.style.setProperty("--color", p.color);
-        e.style.setProperty("--fill", p.color);
-        const lum =
-          0.3 * parseInt(p.color.slice(1, 3), 16) +
-          0.59 * parseInt(p.color.slice(3, 5), 16) +
-          0.11 * parseInt(p.color.slice(5, 7), 16);
+        if (e.dataset.tint !== p.color) {
+          e.dataset.tint = p.color;
+          e.style.setProperty("--color", p.color);
+          e.style.setProperty("--fill", p.color);
+          const lum =
+            0.3 * parseInt(p.color.slice(1, 3), 16) +
+            0.59 * parseInt(p.color.slice(3, 5), 16) +
+            0.11 * parseInt(p.color.slice(5, 7), 16);
 
-        e.style.setProperty(
-          "--label",
-          lum < 95 ? "color-mix(in srgb, " + p.color + " 42%, white)" : p.color,
-        );
+          e.style.setProperty(
+            "--label",
+            lum < 95
+              ? "color-mix(in srgb, " + p.color + " 42%, white)"
+              : p.color,
+          );
+        }
         e.classList.toggle("picked", p.id === latest.current.active);
         e.classList.toggle("lit", lit);
         e.classList.toggle("nearby", !!nbs?.has(p.id));
@@ -309,7 +333,8 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
           y = Y(p);
         const detail = detailRef.current;
         const base = p.degree >= 3 ? 0.29 : p.degree === 2 ? 0.42 : 0.53;
-        const cutoff = base * Math.pow(2, (50 - detail) / 23);
+        const cutoff =
+          (portrait ? base * 0.56 : base) * Math.pow(2, (50 - detail) / 23);
         const f = Math.max(
           0,
           Math.min(1, (z - cutoff * 0.57) / (cutoff * 0.85)),
@@ -322,6 +347,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
               ? 1
               : f * f * (3 - 2 * f);
         function dim() {
+          lastLabel.delete(label);
           label.style.opacity = "0";
           label.style.pointerEvents = "none";
         }
@@ -330,17 +356,21 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
           continue;
         }
         const font = Math.max(
-          innerWidth <= 760 ? 12 : 11,
+          innerWidth <= 760 ? 13 : 11,
           Math.min(
             23,
             (p.degree > 4 ? 20 : p.degree >= 3 ? 17 : 15) * Math.pow(z, 0.32),
           ),
         );
         const title = label.textContent || "";
-        c.font =
-          (p.degree >= 3 ? 700 : 550) + " " + font + "px Manrope, sans-serif";
-        const max = c.measureText("без названияаа").width + 4,
-          m = c.measureText(title).width,
+        const weight = p.degree >= 3 ? 700 : 550;
+        const max = portrait
+            ? Math.min(
+                title.includes(" ") ? 90 : 122,
+                Math.max(105, width("без названияаа", weight) * font + 4),
+              )
+            : width("без названияаа", weight) * font + 4,
+          m = width(title, weight) * font,
           ww = Math.min(max, m + 6),
           hh = font * 1.32 * (m + 6 > max ? 2 : 1);
         const off = s / 2 + 4.1 + hh / 2;
@@ -348,8 +378,35 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
           [0, off],
           [0, -off],
           [s * 0.5 + ww * 0.5 + 5.1, 0],
-          [-s * 0.5 - ww * 0.5 - 4, 0],
+          [-s * 0.5 - ww * 0.5 - 5.1, 0],
+          ...(portrait
+            ? [
+                [ww * 0.31, off],
+                [ww * 0.21, off],
+                [-ww * 0.21, off],
+                [ww * 0.21, -off],
+                [-ww * 0.21, -off],
+                [-ww * 0.31, off],
+                [ww * 0.31, -off],
+                [-ww * 0.31, -off],
+                [ww * 0.47, off],
+                [-ww * 0.47, off],
+                [ww * 0.47, -off],
+                [-ww * 0.47, -off],
+              ]
+            : []),
         ];
+        if (portrait) {
+          const u = Math.max(
+            -ww * 0.48,
+            Math.min(
+              ww * 0.48,
+              Math.max(ww / 2 + 6 - x, Math.min(0, W - x - ww / 2 - 6)),
+            ),
+          );
+          for (const delta of [0, 7, 15])
+            candidates.push([u, off + delta], [u, -off - delta]);
+        }
         const valid = candidates.filter(
           ([a, b]) =>
             x + a - ww / 2 >= 3 &&
@@ -382,7 +439,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         const rect = { x: x + place[0], y: y + place[1], w: ww, h: hh };
         visit(rect, true);
         if (!clear) masks.push({ ...rect, alpha });
-        label.style.cssText =
+        const css =
           "display:-webkit-box;max-width:" +
           max +
           "px;opacity:" +
@@ -396,6 +453,10 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
           "px," +
           place[1] +
           "px)";
+        if (lastLabel.get(label) !== css) {
+          label.style.cssText = css;
+          lastLabel.set(label, css);
+        }
       }
       // Only de-emphasise the stroke behind text. No label background.
       c.globalCompositeOperation = "destination-out";
@@ -439,15 +500,16 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         b = Math.max(...xs),
         t = Math.min(...ys),
         f = Math.max(...ys);
+      if (!xs.length) return tween(W / 2, H / 2, 1, 0);
       const factor = Math.min(
         1.07,
-        (W - 36) / (b - a + (W <= 600 ? 65 : 202)),
+        (W - (portrait ? 46 : 36)) / (b - a + (W <= 600 ? 65 : 202)),
         (H - (W <= 760 ? 75 : 45)) / (f - t + 110),
       );
       const k = Math.max(0.035, factor);
       tween(
         W / 2 - (a + b) * 0.5 * k,
-        H / 2 - (f + t) * 0.5 * k - (W <= 760 ? 27 : 9),
+        H / 2 - (f + t) * 0.5 * k - (W <= 760 ? 3 : 9),
         k,
         ms,
       );
@@ -465,11 +527,14 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         wasHeight = H;
       W = root.clientWidth;
       H = root.clientHeight;
-      dpr = Math.min(devicePixelRatio, 2);
+      if (!first && W === wasWidth && H === wasHeight) return;
+      portrait = innerWidth <= 760 && innerHeight > innerWidth;
+      dpr = Math.min(devicePixelRatio, portrait ? 1.5 : 2);
       cv.width = W * dpr;
       cv.height = H * dpr;
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
       const ms = !first && (wasWidth !== W || wasHeight !== H) ? 300 : 0;
+      if (!W || !H) return;
       if (latest.current.active) focus(latest.current.active, ms);
       else if (first || !drag) fit(ms);
       else tween(W / 2 - sx(old) * z, H / 2 - sy(old) * z, z, 0);
@@ -499,8 +564,10 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         true,
       );
     }
+    let box = root.getBoundingClientRect();
     function local(e: MouseEvent) {
-      const box = root.getBoundingClientRect();
+      if (e.type === "pointerdown" || !pointers.size)
+        box = root.getBoundingClientRect();
       return { x: e.clientX - box.left, y: e.clientY - box.top };
     }
     function target(e: PointerEvent) {
@@ -584,7 +651,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       drag.moved = true;
       root.classList.add("grabbing");
       const n = w.byId.get(drag.id);
-      if (!n) {
+      if (!n || (e.pointerType === "touch" && !latest.current.editor)) {
         ox = drag.old.x + dx;
         oy = drag.old.y + dy;
       } else {
@@ -629,6 +696,12 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       queued();
     };
     const bindings: [string, any][] = [
+      [
+        "touchend",
+        (e: TouchEvent) => {
+          if (e.cancelable) e.preventDefault();
+        },
+      ],
       ["pointerdown", down],
       ["pointermove", move],
       ["pointerup", up],
@@ -638,6 +711,11 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
     ];
     for (const [name, fn] of bindings)
       root.addEventListener(name, fn, { passive: false });
+    const refresh = () => {
+      metrics.clear();
+      queued();
+    };
+    document.fonts.ready.then(refresh);
     const ro = new ResizeObserver(resize);
     ro.observe(root);
     resize();
@@ -692,28 +770,32 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       }}
     >
       <canvas ref={canvas} />
-      {props.data.map((t) => {
-        return (
-          <button
-            className="dot"
-            data-topic={t.id}
-            key={t.id}
-            aria-label={t.title}
-            ref={(e) => {
-              if (e) nodes.current.set(t.id, e);
-              else nodes.current.delete(t.id);
-            }}
-            onClick={(e) => {
-              if (e.detail === 0) props.onPick(t.id);
-            }}
-          >
-            <span className={t.cover ? "tile photo" : "tile"}>
-              {t.cover && <img alt="" src={t.cover} draggable={false} />}
-            </span>
-            <span className="caption">{t.title || "без названия"}</span>
-          </button>
-        );
-      })}
+      {React.useMemo(
+        () =>
+          props.data.map((t) => {
+            return (
+              <button
+                className="dot"
+                data-topic={t.id}
+                key={t.id}
+                aria-label={t.title}
+                ref={(e) => {
+                  if (e) nodes.current.set(t.id, e);
+                  else nodes.current.delete(t.id);
+                }}
+                onClick={(e) => {
+                  if (e.detail === 0) latest.current.onPick(t.id);
+                }}
+              >
+                <span className={t.cover ? "tile photo" : "tile"}>
+                  {t.cover && <img alt="" src={t.cover} draggable={false} />}
+                </span>
+                <span className="caption">{t.title || "без названия"}</span>
+              </button>
+            );
+          }),
+        [props.data],
+      )}
       {createPortal(
         <nav>
           <button title="отдалить" onClick={() => agent.current.zoom(0.78)}>
@@ -748,6 +830,9 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
             <button
               className="pct"
               title="двойной щелчок — ввести масштаб"
+              onClick={() => {
+                if (innerWidth <= 760) setManual(true);
+              }}
               onDoubleClick={() => setManual(true)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") setManual(true);
