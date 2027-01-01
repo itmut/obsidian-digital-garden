@@ -53,7 +53,87 @@ function authorize(): Promise<string> {
     field.focus();
   });
 }
-export async function publish(data: unknown, base: string) {
+type Row = { id: string; title: string; links: string[] };
+function review(local: Row[], remote: Row[]): Promise<boolean> {
+  const index = (rows: Row[]) => new Map(rows.map((t) => [t.id, t]));
+  const draft = index(local),
+    published = index(remote);
+  const changes: string[] = [];
+  for (const t of remote) {
+    const next = draft.get(t.id);
+    if (!next) changes.push("удалится · " + t.title);
+    else if (JSON.stringify(t) !== JSON.stringify(next)) {
+      const a = t as any,
+        b = next as any;
+      const keys = Array.from(
+        new Set([...Object.keys(t), ...Object.keys(next)]),
+      ).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+      const fields: Record<string, string> = {
+        title: "название",
+        x: "позиция",
+        y: "позиция",
+        group: "раздел",
+        body: "текст",
+        links: "связи",
+        cover: "фото",
+        pictures: "изображения",
+      };
+      changes.push(
+        t.title +
+          (next.title !== t.title ? " → " + next.title : "") +
+          " · " +
+          Array.from(new Set(keys.map((k) => fields[k] || k))).join(", "),
+      );
+    }
+  }
+  for (const t of local)
+    if (!published.has(t.id)) changes.push("добавится · " + t.title);
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "authorize";
+    dialog.innerHTML =
+      '<strong>сравнение версий</strong><p></p><pre style="max-height:30dvh;overflow:auto;white-space:pre-wrap"></pre><p>публикация заменит весь файл на github твоим черновиком. если сомневаешься, скачай обе версии и сравни их.</p><button>скачать с github</button> <button>скачать черновик</button><hr><button>отмена</button> <button class="accent">опубликовать черновик</button>';
+    const summary = (r: Row[]) =>
+      r.length +
+      " тем, " +
+      r.reduce((n, t) => n + t.links.length, 0) +
+      " связей";
+    dialog.querySelector("p")!.textContent =
+      "github — " + summary(remote) + " · черновик — " + summary(local);
+    dialog.querySelector("pre")!.textContent =
+      changes.join("\n") || "изменился порядок тем";
+    const buttons = dialog.querySelectorAll("button");
+    [remote, local].forEach(
+      (value, i) =>
+        (buttons[i].onclick = () => {
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(
+            new Blob([JSON.stringify(value, null, 2)], {
+              type: "application/json",
+            }),
+          );
+          a.download = i ? "atlas-draft.json" : "atlas-github.json";
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        }),
+    );
+    buttons[2].onclick = () => dialog.close();
+    buttons[3].onclick = () => dialog.close("yes");
+    dialog.onkeydown = (e) => e.stopPropagation();
+    dialog.onclose = () => {
+      dialog.remove();
+      resolve(dialog.returnValue === "yes");
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
+export async function publish(
+  data: unknown,
+  base: string,
+  retry = true,
+): Promise<string> {
   if (!base) throw Error("нет исходной версии для сравнения");
   if (!token) token = await authorize();
   const bytes = new TextEncoder().encode(JSON.stringify(data));
@@ -74,6 +154,28 @@ export async function publish(data: unknown, base: string) {
       content: btoa(binary),
     }),
   });
+  if (response.status === 409 && retry) {
+    const current = await fetch(endpoint + "?ref=main", {
+      cache: "no-store",
+      redirect: "error",
+      headers: {
+        Authorization: "Bearer " + token,
+        Accept: "application/vnd.github.raw+json",
+      },
+    });
+    if (current.ok) {
+      const bytes = new Uint8Array(await current.arrayBuffer());
+      const remote = JSON.parse(new TextDecoder().decode(bytes));
+      validate(remote);
+      const sha = await blobId(bytes);
+      if (JSON.stringify(remote) === JSON.stringify(data)) return sha;
+      if (sha !== base) {
+        if (!(await review(data as Row[], remote)))
+          throw Error("публикация отменена · черновик сохранён");
+        return publish(data, sha, false);
+      }
+    }
+  }
   if (!response.ok) {
     forget();
     const info = await response.json().catch(() => ({}));
