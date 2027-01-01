@@ -204,6 +204,12 @@ function App() {
             : "обновлена локальная версия",
         );
     } catch (e) {
+      if ((e as any).savedId) {
+        rev.current = (e as any).savedId;
+        local();
+        if (data.current !== rows)
+          timer.current = window.setTimeout(() => save(), 900);
+      }
       F((e as Error).message);
       M("ошибка");
     } finally {

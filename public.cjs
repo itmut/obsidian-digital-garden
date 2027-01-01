@@ -1,6 +1,6 @@
 const fs = require("fs");
 module.exports = function (data) {
-  const demo = { public: true, data };
+  const demo = { public: true, hash: "61ae54b9f83f36a053c09fe386983885be5f0a90c69c8026dca9df4a78a27270", data: [] };
   const files = fs.readdirSync("dist/assets");
   const bundle = (ext) =>
     fs.readFileSync(

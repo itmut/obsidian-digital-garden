@@ -18,10 +18,10 @@ function api(route, payload, method = "PUT") {
 function publish(data, call = api) {
   const root = call("/contents?ref=main");
   const file = root.some((v) => v.name === "docs")
-    ? call("/contents/docs?ref=main").find((v) => v.name === "index.html")
+    ? call("/contents/docs?ref=main").find((v) => v.name === "atlas.json")
     : null;
-  const content = Buffer.from(require("./public.cjs")(data)).toString("base64");
-  const result = call("/contents/docs/index.html", {
+  const content = Buffer.from(JSON.stringify(data)).toString("base64");
+  const result = call("/contents/docs/atlas.json", {
     branch: "main",
     message: "coss.атлас — публикация",
     sha: file?.sha,

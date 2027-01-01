@@ -1,3 +1,4 @@
+import { live, publish, forget } from "./online";
 import { validate } from "./schema.mjs";
 export type Topic = {
   id: string;
@@ -17,6 +18,7 @@ export type Topic = {
 };
 export type Version = { id: number; stamp: string; pub: number };
 export type RecordSet = { id: number; history: Version[]; data: Topic[] };
+let base = "";
 export const demo = (window as any).offline;
 const ns = demo
   ? "coss03." + (demo.public ? "public" : demo.hash.slice(0, 12))
@@ -73,11 +75,8 @@ async function readLocal() {
   }
 }
 export const logged = () =>
-  demo
-    ? Promise.resolve(!demo.public && get(ns + "open") === "true")
-    : api("session");
+  demo ? Promise.resolve(get(ns + "open") === "true") : api("session");
 export async function login(pass: string) {
-  if (demo?.public) throw Error("редактор доступен локально");
   if (!demo) return api("login", true, null, pass);
   const raw = await crypto.subtle.digest(
     "SHA-256",
@@ -92,13 +91,25 @@ export async function login(pass: string) {
   localStorage.setItem(ns + "open", "true");
 }
 export const logout = async () =>
-  demo ? localStorage.removeItem(ns + "open") : api("logout", true);
+  demo ? (forget(), localStorage.removeItem(ns + "open")) : api("logout", true);
 export async function load(edit: boolean): Promise<RecordSet> {
   if (!demo)
     return edit
       ? api("private")
       : { id: 0, data: await api("public"), history: [] };
-  if (demo.public) return initial();
+  if (demo.public) {
+    if (edit) {
+      const rec = (await readLocal()) as RecordSet & { base?: string };
+      if (rec.base) {
+        base = rec.base;
+        return rec;
+      }
+    }
+    const result = await live();
+    base = result.base;
+    demo.data = result.data;
+    return initial();
+  }
   if (edit) return readLocal();
   try {
     const d = await db();
@@ -123,6 +134,36 @@ export async function commit(
 ): Promise<{ id: number; data?: Topic[]; github?: boolean }> {
   if (!restore) validate(data);
   if (!demo) return api("private", true, { id, data, pub, restore });
+  if (demo.public && pub) {
+    const draft = await commit(id, data, false);
+    try {
+      const sha = await publish(data, base);
+      base = sha;
+      const conn = await db();
+      try {
+        await new Promise<void>((ok, no) => {
+          const tx = conn.transaction("atlas", "readwrite"),
+            st = tx.objectStore("atlas"),
+            req = st.get("work");
+          req.onsuccess = () => {
+            const v = req.result;
+            if (v.id === draft.id) {
+              v.base = sha;
+              v.history[0].pub = 1;
+              st.put(v, "work");
+            }
+          };
+          tx.oncomplete = () => ok();
+          tx.onabort = () => no(Error("проверь версию на github"));
+        });
+      } finally {
+        conn.close();
+      }
+      return { ...draft, github: true };
+    } catch (e) {
+      throw Object.assign(e as Error, { savedId: draft.id });
+    }
+  }
   const d = await db();
   try {
     return await new Promise((ok, no) => {
@@ -148,7 +189,7 @@ export async function commit(
             ...old.history,
           ];
           if (history.length > 25) st.delete(history.pop().id);
-          const next = { id: id + 1, data, history };
+          const next = { id: id + 1, data, history, base };
           st.put(old.data, id);
           st.put(data, id + 1);
           st.put(next, "work");
