@@ -1,3 +1,4 @@
+import { live } from "./online";
 import { Handles, readerRows, layout } from "./panels";
 import React, { useLayoutEffect, useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -98,9 +99,28 @@ function App() {
     () => branchOf(items, branch),
     [items, branch],
   );
-  const scene = React.useMemo(() => branchOf(layout(items), branch), [items, branch]);
+  const scene = React.useMemo(
+    () => branchOf(layout(items), branch),
+    [items, branch],
+  );
   const last = useRef(where());
   if (cur) last.current = cur.id;
+  useEffect(() => {
+    if (!items.length) return;
+    const ids = new Set(items.map((t) => t.id));
+    const old = trail.current;
+    cursor.current =
+      old.slice(0, cursor.current + 1).filter((k) => ids.has(k)).length - 1;
+    trail.current = old.filter((k) => ids.has(k));
+    if (id && !ids.has(id)) {
+      I("");
+      window.history.replaceState(
+        null,
+        "",
+        location.pathname + location.search,
+      );
+    }
+  }, [items, id]);
   function returnHere() {
     const t =
       items.find((t) => t.id === last.current) ||
@@ -167,7 +187,7 @@ function App() {
     }
   }
   function changed(rows: Topic[], field = "", reset = false) {
-    if (!admin) return;
+    if (!admin || resetting.current) return;
     if (
       !field.endsWith("title") &&
       (reset ||
@@ -206,7 +226,7 @@ function App() {
     A(owner);
 
     update(numberTitles(rec.data), true);
-    if (where()) {
+    if (where() && rec.data.some((t) => t.id === where())) {
       trail.current = [where()];
       cursor.current = 0;
     }
@@ -330,13 +350,14 @@ function App() {
     };
     const before = (e: BeforeUnloadEvent) => {
       map.current?.flush();
-      if (dirty.current) {
-        local();
+      if (dirty.current || resetting.current) {
+        if (dirty.current) local();
         e.preventDefault();
         e.returnValue = "";
       }
     };
     const key = (e: KeyboardEvent) => {
+      if (resetting.current || document.querySelector("dialog[open]")) return;
       if (
         e.code === "KeyH" &&
         !e.ctrlKey &&
@@ -351,7 +372,14 @@ function App() {
         setQuiet((v) => !v);
         return;
       }
-      if (e.key === "/" && quiet) {
+      if (
+        e.key === "/" &&
+        quiet &&
+        !(e.target as HTMLElement)?.closest(
+          "input,textarea,[contenteditable=true]",
+        )
+      ) {
+        e.preventDefault();
         setQuiet(false);
         requestAnimationFrame(() =>
           document.querySelector<HTMLInputElement>(".global input")?.focus(),
@@ -385,6 +413,7 @@ function App() {
         return;
       }
       if (e.key === "Escape") {
+        if (document.querySelector(".inkTray")) return;
         if (image) V("");
         else if (menu) U("");
         else if (writing) write(false);
@@ -491,6 +520,68 @@ function App() {
       notify("импорт: " + (e as Error).message);
     }
   }
+  const [backup, setBackup] = useState<Topic[] | null>(null);
+  const resetting = useRef(false);
+  async function resetDraft(undo = false) {
+    if (!edit || working.current || resetting.current) return;
+    if (
+      !confirm(
+        undo
+          ? "Вернуть черновик до сброса? Текущие изменения будут заменены."
+          : "Заменить весь черновик опубликованной версией? Вернуть черновик можно в этом меню до перезагрузки. Сайт не изменится.",
+      )
+    )
+      return;
+    const before = data.current;
+    if (!undo && before.some((t) => !t.title.trim()))
+      return notify(
+        "сначала заполни пустое название, чтобы черновик можно было вернуть",
+      );
+    resetting.current = true;
+    working.current = true;
+    B(true);
+    U("");
+    F("");
+    clearTimeout(timer.current);
+    M("проверяю версию");
+    try {
+      const remote = !undo && demo?.public ? await live() : null;
+      const rows = undo ? backup : (remote?.data ?? (await load(false)).data);
+      if (!rows) throw Error("нет резервной копии");
+      validate(rows);
+      if (before !== data.current)
+        throw Error("черновик изменился, повтори сброс");
+      const next = numberTitles(rows);
+      const out = await commit(
+        rev.current,
+        next,
+        false,
+        undefined,
+        remote?.base,
+      );
+      rev.current = out.id;
+      clearTimeout(localTimer.current);
+      dirty.current = false;
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {}
+      setBackup(undo ? null : before);
+      write(false);
+      open("");
+      last.current = "";
+      update(next, true);
+      M("сохранено");
+      notify(undo ? "черновик возвращён" : "правки сброшены · сайт не изменён");
+    } catch (e) {
+      F("черновик не изменён · " + (e as Error).message);
+      M("сброс не выполнен");
+      if (dirty.current) local();
+    } finally {
+      resetting.current = false;
+      working.current = false;
+      B(false);
+    }
+  }
   function download() {
     map.current?.flush();
     const a = document.createElement("a");
@@ -519,7 +610,7 @@ function App() {
         (cur ? "withPanel" : "")
       }
     >
-      <header inert={quiet}>
+      <header inert={quiet || resetting.current}>
         <div className="wordmark">
           <button
             className="brand"
@@ -614,6 +705,16 @@ function App() {
               <Eye />
               предпросмотр черновика
             </button>
+            <button disabled={busy} onClick={() => resetDraft()}>
+              <History />
+              сбросить изменения
+            </button>
+            {backup && (
+              <button disabled={busy} onClick={() => resetDraft(true)}>
+                <History />
+                вернуть черновик
+              </button>
+            )}
             <button onClick={download}>
               <Download />
               экспорт json
@@ -653,7 +754,7 @@ function App() {
           </div>
         </>
       )}
-      <div className="work">
+      <div className="work" inert={resetting.current}>
         <Explorer
           rows={items}
           current={id}
@@ -674,17 +775,20 @@ function App() {
             key={"graph:" + epoch}
             data={scene}
             branch={branch}
-            ink={items[0]?.ink || noInk}
+            ink={allRows[0]?.ink || noInk}
             paint={(ink) => {
               const first = data.current[0];
-              if (!edit || !first) return;
+              if (!edit || !first || resetting.current) return false;
               if (
                 ink.length > 350 ||
                 JSON.stringify([{ ...first, ink }, ...data.current.slice(1)])
                   .length > 5899900
-              )
-                return notify("нет места для нового рисунка");
+              ) {
+                notify("нет места для нового рисунка");
+                return false;
+              }
               patch(first.id, { ink });
+              return true;
             }}
             active={cur?.id || ""}
             editor={edit}

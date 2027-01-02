@@ -2209,3 +2209,7 @@ main .work aside.gripped,main .work .explorer.gripped{z-index:16;user-select:non
 @media(prefers-reduced-motion:reduce){.atlasMini:not(.gripped){transition:none}}
 .atlasMini i{right:auto;bottom:auto}
 .work aside,.work aside .inner,.treeList,.inkTray{overscroll-behavior:contain}
+.inkTray .wipe{color:#ff9288;font-size:12px;gap:4px}
+.inkTray button:disabled{opacity:.35}
+.inkTray button:not(:disabled):hover{background:#ffffff12}
+#mapEditTools .inkTray{width:min(310px,calc(100vw - 32px));max-height:65dvh;overflow:auto}

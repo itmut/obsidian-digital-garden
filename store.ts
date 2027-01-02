@@ -151,6 +151,7 @@ export async function commit(
   data: Topic[],
   pub = false,
   restore?: number,
+  resetBase?: string,
 ): Promise<{ id: number; data?: Topic[]; github?: boolean }> {
   if (!restore) validate(data);
   if (!demo) return api("private", true, { id, data, pub, restore });
@@ -191,7 +192,10 @@ export async function commit(
         st = txn.objectStore("atlas"),
         r = st.get("work");
       txn.onabort = () => no(Error("запись прервана. проверь доступное место"));
-      txn.oncomplete = () => ok({ id: id + 1, data });
+      txn.oncomplete = () => {
+        if (resetBase) base = resetBase;
+        ok({ id: id + 1, data });
+      };
       r.onsuccess = () => {
         const old = r.result || initial();
         if (id !== old.id) {
@@ -209,7 +213,7 @@ export async function commit(
             ...old.history,
           ];
           if (history.length > 25) st.delete(history.pop().id);
-          const next = { id: id + 1, data, history, base };
+          const next = { id: id + 1, data, history, base: resetBase || base };
           st.put(old.data, id);
           st.put(data, id + 1);
           st.put(next, "work");
