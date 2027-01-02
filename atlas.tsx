@@ -107,45 +107,46 @@ export function Explorer({
   }, [show ? rows : null, q]);
   return (
     <div className={"explorer" + (show ? " unfolded" : "")}>
-      <div
-        className="treeTools"
-        onClickCapture={(e) => {
-          if (e.detail) (e.target as HTMLElement).closest("button")?.blur();
-        }}
-      >
-        <button
-          className="openTree"
-          aria-pressed={show}
-          title="разделы атласа"
-          onClick={() => S(!show)}
+      <div className="toolRow">
+        <div
+          className="treeTools"
+          onClickCapture={(e) => {
+            if (e.detail) (e.target as HTMLElement).closest("button")?.blur();
+          }}
         >
-          {show ? <X /> : <PanelLeft />}
-        </button>
-        <button
-          className="locate"
-          title="вернуться к последней теме"
-          onClick={center}
-        >
-          <LocateFixed />
-        </button>
-        <button
-          className="isolate"
-          aria-pressed={!!branch}
-          title={branch ? "показать весь граф" : "показать только ветку"}
-          onClick={toggle}
-        >
-          <GitBranch />
-          {branch ? "весь граф" : ""}
-        </button>
-        <button
-          className="foldTop"
-          title={quiet ? "показать шапку · H" : "скрыть шапку · H"}
-          onClick={hide}
-        >
-          {quiet ? <PanelTopOpen /> : <PanelTopClose />}
-        </button>
+          <button
+            className="openTree"
+            aria-pressed={show}
+            title="разделы атласа"
+            onClick={() => S(!show)}
+          >
+            {show ? <X /> : <PanelLeft />}
+          </button>
+          <button
+            className="locate"
+            title="вернуться к последней теме"
+            onClick={center}
+          >
+            <LocateFixed />
+          </button>
+          <button
+            className="isolate"
+            aria-pressed={!!branch}
+            title={branch ? "показать весь граф" : "показать только ветку"}
+            onClick={toggle}
+          >
+            <GitBranch />
+          </button>
+          <button
+            className="foldTop"
+            title={quiet ? "показать шапку · H" : "скрыть шапку · H"}
+            onClick={hide}
+          >
+            {quiet ? <PanelTopOpen /> : <PanelTopClose />}
+          </button>
+        </div>
+        <div id="mapEditTools" />
       </div>
-      <div id="mapEditTools" />
       <Handles name="tree" />
       {show && (
         <div className="treeBody">

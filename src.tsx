@@ -10,8 +10,6 @@ import {
   Plus,
   Check,
   Trash2,
-  ArrowLeft,
-  ArrowRight,
   LogOut,
   Download,
   Upload,
@@ -112,6 +110,11 @@ function App() {
     [items],
   );
   const pinned = !edit && fixed !== id ? byKey.get(fixed) : undefined;
+  const holdCamera = useRef(false);
+  const [windows, setWindows] = useState<
+    { key: string; x: number; y: number }[]
+  >([]);
+  const swallowed = useRef(false);
   const tabBar = useRef<HTMLDivElement>(null);
   const scrolls = useRef(new Map<string, number>());
   useLayoutEffect(() => {
@@ -131,12 +134,87 @@ function App() {
         left: btn.offsetLeft - (rail.clientWidth - btn.offsetWidth) / 2,
         behavior: "smooth",
       });
-  }, [tabs, id]);
+  }, [id]);
+  function lift(k: string, x: number, y: number) {
+    const box = document.querySelector(".work")!.getBoundingClientRect();
+    setWindows((prev) => [
+      ...prev.filter((v) => v.key !== k),
+      { key: k, x: x - box.left - 140, y: y - box.top - 18 },
+    ]);
+    setTabs((prev) => prev.filter((t) => t !== k));
+    if (k === fixed) setFixed("");
+    if (k === id) drop(k);
+    if (branch && !displayed.some((t) => t.id === k)) setBranch("");
+    requestAnimationFrame(() => map.current?.focus(k));
+  }
+  function grabTab(e: React.PointerEvent<HTMLButtonElement>, k: string) {
+    if (e.button !== 0) return;
+    const rail = tabBar.current!,
+      el = e.currentTarget,
+      root = el.parentElement!,
+      startX = e.clientX,
+      startY = e.clientY;
+    swallowed.current = false;
+    el.setPointerCapture(e.pointerId);
+    let moving = false;
+    el.onpointermove = (p) => {
+      if (!moving && Math.hypot(p.clientX - startX, p.clientY - startY) < 6)
+        return;
+      moving = true;
+      swallowed.current = true;
+      const r = rail.getBoundingClientRect();
+      if (p.clientX > r.right - 22) rail.scrollLeft += 10;
+      if (p.clientX < r.left + 22) rail.scrollLeft -= 10;
+      root.style.opacity = ".48";
+      rail.classList.toggle("tearing", Math.abs(p.clientY - startY) > 35);
+      root.style.transform = "translateX(" + (p.clientX - startX) + "px)";
+    };
+    const finish = (p: PointerEvent) => {
+      el.onpointermove = el.onpointerup = el.onpointercancel = null;
+      root.style.opacity = root.style.transform = "";
+      rail.classList.remove("tearing");
+      if (!moving || p.type === "pointercancel") return;
+      setTimeout(() => (swallowed.current = false), 120);
+      const r = rail.getBoundingClientRect();
+      if (
+        p.clientY < r.top - 22 ||
+        p.clientY > r.bottom + 22 ||
+        p.clientX < r.left - 32 ||
+        p.clientX > r.right + 32
+      ) {
+        lift(k, p.clientX, p.clientY);
+        return;
+      }
+      const rest = tabs.filter((t) => t !== k);
+      const pos = Array.from(rail.children).filter(
+        (n) =>
+          n !== root &&
+          n.getBoundingClientRect().left + n.clientWidth / 2 < p.clientX,
+      ).length;
+      rest.splice(pos, 0, k);
+      setTabs(rest);
+    };
+    el.onpointerup = el.onpointercancel = finish;
+  }
   function drop(k: string) {
     const rest = tabs.filter((x) => x !== k && byKey.has(x));
-    if (k === fixed) setFixed("");
-    if (k === id)
-      open(rest[Math.max(0, tabs.indexOf(k) - 1)] || rest.at(-1) || "");
+    if (k === fixed || k === id) setFixed("");
+    if (k === id) {
+      const next =
+        pinned?.id || rest[Math.min(tabs.indexOf(k), rest.length - 1)] || "";
+      holdCamera.current = true;
+      if (branch && next && !displayed.some((t) => t.id === next))
+        setBranch("");
+      I(next);
+      if (!next) expand(false);
+      history.replaceState(
+        null,
+        "",
+        location.pathname + location.search + (next ? "#" + next : ""),
+      );
+      trail.current = trail.current.filter((v) => v !== k);
+      cursor.current = trail.current.lastIndexOf(next);
+    }
     setTabs(rest);
   }
   const last = useRef(where());
@@ -182,6 +260,10 @@ function App() {
       setBranch("");
   }, [branch, displayed, id]);
   function open(next: string, step = 0) {
+    holdCamera.current = false;
+    if (next && next === fixed && id !== next) setFixed(id);
+    if (next && windows.some((v) => v.key === next))
+      setWindows((prev) => prev.filter((v) => v.key !== next));
     if (next !== id) write(false);
     if (!next) setFixed("");
     if (next && branch && !displayed.some((t) => t.id === next)) setBranch("");
@@ -207,6 +289,7 @@ function App() {
     if (reset) {
       setBranch("");
       setTabs([]);
+      setWindows([]);
       setFixed("");
       scrolls.current.clear();
       trail.current = [];
@@ -560,43 +643,6 @@ function App() {
       notify("импорт: " + (e as Error).message);
     }
   }
-  async function addPublished() {
-    if (!edit || working.current) return;
-    U("");
-    try {
-      const remote = await live();
-      const existing = new Map(data.current.map((t) => [t.id, t]));
-      const additions = remote.data.filter((t: Topic) => !existing.has(t.id));
-      if (!additions.length) return notify("все опубликованные темы уже есть");
-      if (
-        !confirm(
-          "Добавить отсутствующие темы с сайта (" +
-            additions.length +
-            ")? В том числе ранее удалённые. Текст существующих тем не изменится.",
-        )
-      )
-        return;
-      const added = new Set(additions.map((t: Topic) => t.id));
-      const rows: Topic[] = data.current
-        .map((t) => {
-          const extra =
-            remote.data
-              .find((x: Topic) => x.id === t.id)
-              ?.links.filter((k: string) => added.has(k)) || [];
-          return extra.length
-            ? { ...t, links: [...new Set<string>([...t.links, ...extra])] }
-            : t;
-        })
-        .concat(additions);
-      validate(rows);
-      if (JSON.stringify(rows).length > 5899900)
-        throw Error("недостаточно места в черновике");
-      changed(rows);
-      notify("добавлено тем: " + added.size);
-    } catch (e) {
-      F((e as Error).message);
-    }
-  }
   const [backup, setBackup] = useState<Topic[] | null>(null);
   const resetting = useRef(false);
   async function resetDraft(undo = false) {
@@ -695,8 +741,10 @@ function App() {
                 className="brand"
                 title="весь граф"
                 onClick={() => {
-                  setBranch("");
-                  open("");
+                  if (branch) {
+                    setBranch("");
+                    return;
+                  }
                   map.current?.fit();
                 }}
               >
@@ -800,12 +848,6 @@ function App() {
                 вернуть черновик
               </button>
             )}
-            {demo?.public && (
-              <button disabled={busy} onClick={addPublished}>
-                <Plus />
-                добавить темы с сайта
-              </button>
-            )}
             <button onClick={download}>
               <Download />
               экспорт json
@@ -863,6 +905,7 @@ function App() {
           <MapView
             count={word(items.length, "тема", "темы", "тем")}
             ref={map}
+            holdCamera={holdCamera}
             key={"graph:" + epoch}
             data={scene}
             branch={branch}
@@ -934,7 +977,7 @@ function App() {
             >
               {expanded ? <ChevronsDown /> : <ChevronsUp />}
             </button>
-            {!edit && tabs.length > 1 && (
+            {!edit && tabs.length > 0 && (
               <div
                 className="readerTabs"
                 ref={tabBar}
@@ -951,7 +994,10 @@ function App() {
                         <button
                           aria-current={k === id}
                           title={t.title}
-                          onClick={() => open(k)}
+                          onPointerDown={(e) => grabTab(e, k)}
+                          onClick={() => {
+                            if (!swallowed.current) open(k);
+                          }}
                         >
                           {t.title}
                         </button>
@@ -1001,8 +1047,7 @@ function App() {
                   <button
                     title="закрыть"
                     onClick={() => {
-                      setFixed("");
-                      open("");
+                      drop(id);
                     }}
                   >
                     <X />
@@ -1012,6 +1057,13 @@ function App() {
             )}
             {pinned && (
               <section key={"fixed" + pinned.id} className="readPair">
+                <button
+                  className="pairClose"
+                  title="закрыть закреплённую статью"
+                  onClick={() => drop(pinned.id)}
+                >
+                  <X />
+                </button>
                 <small>{pinned.group}</small>
                 <h1>{pinned.title}</h1>
                 <Article t={pinned} onZoom={V} notify={notify} />
@@ -1145,26 +1197,45 @@ function App() {
                 />
               )}
             </div>
-            {!edit && (
-              <div className="bottom">
-                <button
-                  disabled={cursor.current <= 0}
-                  onClick={() => open(trail.current[cursor.current - 1], -1)}
-                >
-                  <ArrowLeft />
-                  назад
-                </button>
-                <button
-                  disabled={cursor.current >= trail.current.length - 1}
-                  onClick={() => open(trail.current[cursor.current + 1], 1)}
-                >
-                  далее
-                  <ArrowRight />
-                </button>
-              </div>
-            )}
           </aside>
         )}
+        {!edit &&
+          windows.map((v) => {
+            const topic = byKey.get(v.key);
+            if (!topic) return null;
+            return (
+              <Paper
+                key={v.key}
+                x={v.x}
+                y={v.y}
+                title={topic.title}
+                close={() =>
+                  setWindows((prev) => prev.filter((n) => n.key !== v.key))
+                }
+                dock={() => open(v.key)}
+                locate={() => map.current?.focus(v.key)}
+                raise={() =>
+                  setWindows((prev) =>
+                    prev.at(-1) === v
+                      ? prev
+                      : [...prev.filter((n) => n !== v), v],
+                  )
+                }
+              >
+                <h1>{topic.title}</h1>
+                <Article t={topic} onZoom={V} notify={notify} />
+                <Links
+                  items={items.filter(
+                    (t) =>
+                      topic.links.includes(t.id) || t.links.includes(v.key),
+                  )}
+                  edit={false}
+                  open={onPick}
+                  remove={() => {}}
+                />
+              </Paper>
+            );
+          })}
       </div>
       {image && (
         <button className="lightbox" onClick={() => V("")}>
@@ -1186,3 +1257,73 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
+
+function Paper({
+  x,
+  y,
+  title,
+  children,
+  close,
+  dock,
+  locate,
+  raise,
+}: {
+  x: number;
+  y: number;
+  title: string;
+  children: React.ReactNode;
+  close: () => void;
+  dock: () => void;
+  locate: () => void;
+  raise: () => void;
+}) {
+  const node = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const paper = node.current!,
+      area = paper.parentElement!;
+    let px = x,
+      py = y;
+    const place = () => {
+      paper.style.left =
+        Math.max(0, Math.min(area.clientWidth - paper.offsetWidth, px)) + "px";
+      paper.style.top =
+        Math.max(0, Math.min(area.clientHeight - paper.offsetHeight, py)) +
+        "px";
+    };
+    const ro = new ResizeObserver(place);
+    ro.observe(area);
+    ro.observe(paper);
+    place();
+    const handle = paper.querySelector<HTMLElement>(".paperGrip")!;
+    handle.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      const dx = e.clientX - paper.offsetLeft,
+        dy = e.clientY - paper.offsetTop;
+      handle.setPointerCapture(e.pointerId);
+      handle.onpointermove = (p) => {
+        px = p.clientX - dx;
+        py = p.clientY - dy;
+        place();
+      };
+      handle.onlostpointercapture = () => (handle.onpointermove = null);
+    };
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={node} className="paper" onPointerDown={raise}>
+      <div className="paperBar">
+        <span className="paperGrip">{title}</span>
+        <button title="найти на карте" onClick={locate}>
+          ◎
+        </button>
+        <button title="вернуть во вкладки" onClick={dock}>
+          <Columns2 />
+        </button>
+        <button title="закрыть окно" onClick={close}>
+          <X />
+        </button>
+      </div>
+      <div className="paperText">{children}</div>
+    </div>
+  );
+}

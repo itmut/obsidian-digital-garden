@@ -42,6 +42,7 @@ export type Actions = {
 type Props = {
   data: Topic[];
   branch: string;
+  holdCamera: React.MutableRefObject<boolean>;
   ink: Stroke[];
   paint: (strokes: Stroke[]) => boolean;
   active: string;
@@ -749,7 +750,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       baseZ = z;
       baseX = ox;
       baseY = oy;
-      c.clearRect(-padX, -padY, W + 2 * padX, H + 2 * padY);
+      c.clearRect(0, 0, cv.width / dpr, cv.height / dpr);
       const scale = Math.pow(z, 0.88);
       const now = performance.now();
       const rsize = (p: Particle) =>
@@ -1437,7 +1438,9 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       const start = performance.now(),
         u = ox,
         v = oy,
-        g = z;
+        g = z,
+        startWidth = W,
+        startHeight = H;
       if (!ms || matchMedia("(prefers-reduced-motion: reduce)").matches) {
         ox = x;
         oy = y;
@@ -1447,9 +1450,9 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       }
       function frame(now: number) {
         const progress = Math.max(0, Math.min(1, (now - start) / ms));
-        const t = progress * progress * (3 - 2 * progress);
-        ox = u + (x - u) * t;
-        oy = v + (y - v) * t;
+        const t = progress ** 3 * (10 + progress * (6 * progress - 15));
+        ox = u + (x - u) * t + (W - startWidth) / 2;
+        oy = v + (y - v) * t + (H - startHeight) / 2;
         z = g + (k - g) * t;
         if (t < 1) navigate(true);
         else {
@@ -1481,7 +1484,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         ms,
       );
     }
-    function focus(id: string, ms = 475) {
+    function focus(id: string, ms = 570) {
       const p = w.byId.get(id);
       if (!p) return;
       const neighborhood = Array.from(w.neighbors.get(id) || [])
@@ -1517,32 +1520,25 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       const cw = W + 2 * padX,
         ch = H + 2 * padY;
       dpr = Math.min(dpr, Math.sqrt(6000000 / (cw * ch)));
-      cv.style.cssText =
-        "left:" +
-        -padX +
-        "px;top:" +
-        -padY +
-        "px;width:" +
-        cw +
-        "px;height:" +
-        ch +
-        "px";
-      cv.width = Math.ceil(cw * dpr);
-      cv.height = Math.ceil(ch * dpr);
-      c.setTransform(dpr, 0, 0, dpr, padX * dpr, padY * dpr);
-      const ms = !first && (wasWidth !== W || wasHeight !== H) ? 300 : 0;
       if (!W || !H) return;
+      // Keep spare backing pixels during continuous panel/header resizes.
+      const bucket = (size: number) => Math.ceil((size * dpr) / 128) * 128;
+      const bw = bucket(cw),
+        bh = bucket(ch);
+      if (cv.width !== bw) cv.width = bw;
+      if (cv.height !== bh) cv.height = bh;
+      cv.style.cssText =
+        "left:0;top:0;width:" + bw / dpr + "px;height:" + bh / dpr + "px";
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
       if (first) {
         if (latest.current.active) focus(latest.current.active, 0);
         else fit(0);
-      } else if (root.parentElement?.querySelector(".gripped")) {
-        tween(ox + (W - wasWidth) * 0.5, oy + (H - wasHeight) * 0.5, z, 0);
-      } else if (latest.current.active && wasWidth !== W)
-        focus(latest.current.active, ms);
-      else if (wasWidth !== W)
-        tween(ox + (W - wasWidth) / 2, oy + (H - wasHeight) / 2, z, ms);
-      else tween(ox + (W - wasWidth) * 0.5, oy + (H - wasHeight) * 0.5, z, 0);
-      queued();
+      } else {
+        ox += (W - wasWidth) * 0.5;
+        oy += (H - wasHeight) * 0.5;
+      }
+      cancelAnimationFrame(raf);
+      paint();
     }
     function zoom(factor: number, x = W / 2, y = H / 2, smooth = false) {
       const k = Math.max(0.01, Math.min(4, z * factor));
@@ -1984,9 +1980,18 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         if (!latest.current.editor) cancel();
         baseZ = 0;
         const prev = w;
+        const key = latest.current.active || latest.current.branch;
+        const oldPoint = prev.byId.get(key);
+        const snapshot =
+          space && oldPoint ? [sx(oldPoint), sy(oldPoint)] : null;
         dirtyMini = true;
         w = build(latest.current.data);
         project();
+        const currentPoint = w.byId.get(key);
+        if (snapshot && currentPoint) {
+          ox += (snapshot[0] - sx(currentPoint)) * z;
+          oy += (snapshot[1] - sy(currentPoint)) * z;
+        }
         topics = new Map(latest.current.data.map((t) => [t.id, t]));
         for (const k of selected) if (!w.byId.has(k)) selected.delete(k);
         const now = performance.now();
@@ -2024,17 +2029,10 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
   useEffect(() => {
     const a = agent.current;
     a.queue();
-    if (props.active) a.focus(props.active);
+    if (props.active && !props.holdCamera.current) a.focus(props.active);
+    props.holdCamera.current = false;
   }, [props.active]);
   useEffect(() => agent.current.queue(), [graph, props.ink, pen]);
-  const previousBranch = useRef(props.branch);
-  useEffect(() => {
-    if (previousBranch.current !== props.branch) {
-      previousBranch.current = props.branch;
-      if (props.branch || !props.active) agent.current.fit();
-      else agent.current.focus(props.active);
-    }
-  }, [props.branch]);
   return (
     <div
       className={tool.current.pen ? "board inking" : "board"}

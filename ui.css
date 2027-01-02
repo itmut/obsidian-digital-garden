@@ -2269,3 +2269,41 @@ main .work aside,.explorer,.atlasMini,.inkTray,main .popup{background:rgba(26,27
 .work .explorer.unfolded:has(#mapEditTools:not(:empty))>.panelHandles button{top:1px}
 .work .explorer.unfolded:has(#mapEditTools:not(:empty))>.panelHandles button.panelMove{right:calc(50% - 16px)}
 .work .explorer.unfolded:has(#mapEditTools:not(:empty))>.panelHandles button.panelHome{right:calc(50% - 43px)}
+/* One stationary tool row. The list expands below it. */
+.work .explorer,.work .explorer.unfolded{display:grid;grid-template-columns:max-content minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);align-items:center;justify-items:start;gap:0;min-width:max-content;padding:0!important}
+.work .explorer.unfolded:has(#mapEditTools:not(:empty)),.work .explorer.unfolded[style],.work .explorer.unfolded:has(.isolate[aria-pressed=true]){padding-top:0!important}
+.work .explorer.unfolded{min-width:236px}
+.work .explorer.unfolded:has(#mapEditTools:not(:empty)){min-width:290px}
+.toolRow{display:flex;grid-area:1/1;align-items:center}
+.work .explorer .treeTools{gap:2px;flex-wrap:nowrap}
+.work .explorer .treeTools button,.work #mapEditTools .boxSelect,.work #mapEditTools .paintTools>button{width:32px;height:32px;min-width:32px;min-height:32px;padding:0}
+.work #mapEditTools .paintTools{margin:0;padding:0}
+.work .explorer>.panelHandles,.work .explorer.unfolded>.panelHandles{grid-area:1/2;position:static!important;display:flex;pointer-events:auto;margin:0 6px 0 2px}
+.work .explorer>.panelHandles button.panelMove,.work .explorer.unfolded>.panelHandles button.panelMove,.work .explorer>.panelHandles button.panelHome{position:static!important;transform:none;width:24px}
+.work .explorer .treeBody{align-self:stretch;justify-self:stretch}
+.work .explorer .panelResize{right:0}
+.work .board{contain:paint;clip-path:inset(0)}
+main .work aside:not(.floating){background:#191a1f;backdrop-filter:none;border-left:0;box-shadow:-1px 0 #191a1f;z-index:2}
+.work aside>.panelHandles .panelResize:after{opacity:0}
+.work aside>.panelHandles .panelResize:hover:after{opacity:1}
+main .work aside:not(.gripped){transition:width .38s cubic-bezier(.22,.7,.25,1),height .38s cubic-bezier(.22,.7,.25,1)}
+main .work aside.duo{grid-template-rows:auto auto auto minmax(0,1fr)}
+main .work aside .inner,.readPair,.paper{animation:readerIn .34s cubic-bezier(.22,.7,.25,1)}
+@keyframes readerIn{from{opacity:.52;transform:translateY(7px)}to{opacity:1;transform:none}}
+.readerTabs span button:first-child{touch-action:none;cursor:grab;user-select:none}
+.readerTabs span button:first-child:active{cursor:grabbing}
+.readerTabs.tearing{box-shadow:inset 0 -2px #ff706a}
+.pairClose{float:right;padding:3px;min-height:22px;color:var(--muted)}
+.paper{position:absolute;display:flex;flex-direction:column;z-index:15;resize:both;overflow:hidden;width:min(380px,96%);height:min(495px,90%);min-width:min(280px,100%);min-height:min(140px,100%);max-width:100%;max-height:100%;border-radius:13px;border:1px solid #ffffff20;background:#1a1b20f5;backdrop-filter:blur(12px);box-shadow:0 15px 48px #0007}
+.paperBar{display:flex;align-items:center;padding:4px 8px;border-bottom:1px solid #ffffff10;gap:3px}
+.paperBar button{padding:5px;color:var(--muted);min-height:26px}
+.paperBar svg,.pairClose svg{width:16px;height:16px}
+.paperGrip{flex:1;cursor:move;touch-action:none;user-select:none;padding:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;color:var(--muted)}
+.paperText{overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:16px 21px 25px;scrollbar-width:thin}
+.paper h1{font-size:23px}
+@media(max-width:760px),(max-width:970px) and (max-height:490px){.work .explorer>.panelHandles,.work .explorer.unfolded>.panelHandles{display:none}.work .explorer .treeTools button{min-width:28px;width:28px}main .work aside:not(.floating){box-shadow:none}}
+@media(prefers-reduced-motion:reduce){main .work aside:not(.gripped){transition:none}main .work aside .inner,.readPair,.paper{animation:none}}
+.work .explorer #mapEditTools{margin:0}
+.work aside:not(.floating){animation:slideReader .32s cubic-bezier(.22,.7,.25,1)}
+@keyframes slideReader{from{transform:translateX(18px);opacity:.65}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.work aside:not(.floating){animation:none}}
