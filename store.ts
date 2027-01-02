@@ -1,6 +1,14 @@
 import { live, publish, forget } from "./online";
 import { validate } from "./schema.mjs";
+export type Stroke = {
+  points: { x: number; y: number }[];
+  color: string;
+  width: number;
+  dash: boolean;
+  opacity: number;
+};
 export type Topic = {
+  ink?: Stroke[];
   id: string;
   title: string;
   body: string;

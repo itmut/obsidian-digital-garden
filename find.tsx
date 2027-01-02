@@ -14,12 +14,40 @@ import { tone } from "./engine";
 import type { Topic } from "./store";
 export const lower = (s: string) =>
   s.toLocaleLowerCase("ru").replaceAll("ё", "е").trim();
+const index = new WeakMap<
+  Topic,
+  { title: string; group: string; body: string; words: string[] }
+>();
+function words(text: string) {
+  return text
+    .split(/[^а-яa-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => {
+      if (/^ревн(ость|ост[ьи]|у|ив)/.test(w)) return "ревн";
+      if (/^дру(зей|зья|г|га|жба|жбы)$/.test(w)) return "дружб";
+      return w.length > 5
+        ? w.replace(/(ами|ями|ого|ой|ам|ах|ая|ые|ую|и|ы|а|у|е|я)$/, "")
+        : w;
+    });
+}
 export function search(rows: Topic[], q: string, full = false) {
   const key = lower(q);
   if (!key) return [];
+  const terms = words(key);
   return rows
     .map((t) => {
-      const title = lower(t.title);
+      let row = index.get(t);
+      if (!row) {
+        const title = lower(t.title);
+        row = {
+          title,
+          group: lower(t.group),
+          body: lower(t.body),
+          words: words(title),
+        };
+        index.set(t, row);
+      }
+      const { title, group, body } = row;
       return {
         t,
         score:
@@ -29,11 +57,14 @@ export function search(rows: Topic[], q: string, full = false) {
               ? 1
               : title.includes(key)
                 ? 2
-                : lower(t.group).includes(key)
-                  ? 3
-                  : full && lower(t.body).includes(key)
-                    ? 4
-                    : 5,
+                : terms.length &&
+                    terms.every((term) => row.words.includes(term))
+                  ? 2.5
+                  : group.includes(key)
+                    ? 3
+                    : full && body.includes(key)
+                      ? 4
+                      : 5,
       };
     })
     .filter((r) => r.score < 5)
@@ -67,12 +98,30 @@ export function Lookup({ items, choose, sign }: Lookup) {
   const input = useRef<HTMLInputElement>(null);
   const secret = !!sign && q.startsWith("/edit");
   const directory = !!sign && expanded && !q.trim() && innerWidth <= 760;
-  const results = directory
-    ? items.slice(0, 100)
-    : secret
-      ? []
-      : search(items, q, !!sign).slice(0, sign ? 7 : 5);
-  const on = directory || (!!q.trim() && !secret && expanded);
+  const [category, setCategory] = useState(""),
+    [limit, setLimit] = useState(40);
+  const groups = React.useMemo(
+    () =>
+      sign
+        ? []
+        : Array.from(
+            new Set(items.map((t) => t.group.trim() || "без раздела")),
+          ).sort((a, b) => a.localeCompare(b, "ru")),
+    [items, sign],
+  );
+  const pool =
+    expanded && category
+      ? items.filter((t) => (t.group.trim() || "без раздела") === category)
+      : items;
+  const matches = !sign && expanded ? (q.trim() ? search(pool, q) : pool) : [];
+  const results = sign
+    ? directory
+      ? items.slice(0, 100)
+      : secret
+        ? []
+        : search(items, q, true).slice(0, 7)
+    : matches.slice(0, limit);
+  const on = sign ? directory || (!!q.trim() && !secret && expanded) : expanded;
   const clear = () => {
     Q("");
     C(0);
@@ -97,18 +146,45 @@ export function Lookup({ items, choose, sign }: Lookup) {
     choose(n);
     clear();
     if (sign) input.current?.blur();
-    else input.current?.focus();
+    else {
+      E(false);
+      input.current?.blur();
+    }
   }
   return (
     <section
       className={sign ? "lookup global" : "lookup inline"}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) {
-          if (sign) E(false);
+          E(false);
           if (secret) clear();
         }
       }}
     >
+      {!sign && (
+        <select
+          aria-label="раздел для новой связи"
+          value={category}
+          onFocus={() => E(true)}
+          onChange={(e) => {
+            setCategory(e.target.value);
+            C(0);
+            setLimit(40);
+            input.current?.focus();
+            E(true);
+          }}
+        >
+          <option value="">все разделы</option>
+          {category && !groups.includes(category) && (
+            <option value={category}>{category}</option>
+          )}
+          {groups.map((g) => (
+            <option key={g} value={g}>
+              {g}
+            </option>
+          ))}
+        </select>
+      )}
       <div className="field">
         {sign ? <Search /> : <Link2 />}
         <input
@@ -119,11 +195,13 @@ export function Lookup({ items, choose, sign }: Lookup) {
           aria-label={sign ? "найти тему" : "поиск связи"}
           ref={input}
           type="text"
-          placeholder={sign ? "найти тему" : "введи название темы"}
+          placeholder={sign ? "найти тему" : "связать с темой"}
           value={q}
           onFocus={() => E(true)}
+          onClick={() => E(true)}
           onChange={(e) => {
             Q(e.target.value);
+            setLimit(40);
             C(0);
             E(true);
           }}
@@ -174,7 +252,19 @@ export function Lookup({ items, choose, sign }: Lookup) {
         ) : null}
       </div>
       {on && (
-        <div className="results">
+        <div
+          className="results"
+          key={category + q}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            if (
+              !sign &&
+              limit < matches.length &&
+              el.scrollHeight - el.scrollTop - el.clientHeight < 90
+            )
+              setLimit((v) => v + 40);
+          }}
+        >
           {results.map((n, i) => (
             <button
               onMouseDown={(e) => e.preventDefault()}
@@ -186,7 +276,8 @@ export function Lookup({ items, choose, sign }: Lookup) {
               <div>
                 <Highlight text={n.title} q={q} />
                 <small>
-                  {n.group}
+                  {n.group || "без раздела"}
+                  {!sign && n.body ? " · " + n.body.slice(0, 65) : ""}
                   {sign && !directory && lower(n.body).includes(lower(q))
                     ? " · " +
                       n.body
@@ -225,40 +316,45 @@ export function Links({
     pg = Math.min(page, Math.max(0, Math.ceil(list.length / 6) - 1));
   return (
     <div className="near">
-      <div className="legend">связанные темы · {items.length}</div>
-      {items.length > 6 && (
-        <input
-          placeholder="фильтр по связанным"
-          value={q}
-          onChange={(e) => {
-            Q(e.target.value);
-            P(0);
-          }}
-        />
-      )}
-      {list.length > 6 && (
-        <div className="pages">
-          <button
-            title="предыдущие связи"
-            disabled={pg === 0}
-            onClick={() => P(pg - 1)}
-          >
-            <ChevronLeft />
-          </button>
-          {pg + 1}/{Math.ceil(list.length / 6)}
-          <button
-            title="следующие связи"
-            disabled={(pg + 1) * 6 >= list.length}
-            onClick={() => P(pg + 1)}
-          >
-            <ChevronRight />
-          </button>
+      <div className="linkHead">
+        <div className="legend">
+          связанные темы <b>{items.length}</b>
         </div>
-      )}
+        {(edit || items.length > 6) && (
+          <input
+            placeholder="фильтр по связанным"
+            aria-label="фильтр по связанным"
+            value={q}
+            onChange={(e) => {
+              Q(e.target.value);
+              P(0);
+            }}
+          />
+        )}
+        {list.length > 6 && (
+          <div className="pages">
+            <button
+              title="предыдущие связи"
+              disabled={pg === 0}
+              onClick={() => P(pg - 1)}
+            >
+              <ChevronLeft />
+            </button>
+            {pg + 1}/{Math.ceil(list.length / 6)}
+            <button
+              title="следующие связи"
+              disabled={(pg + 1) * 6 >= list.length}
+              onClick={() => P(pg + 1)}
+            >
+              <ChevronRight />
+            </button>
+          </div>
+        )}
+      </div>
       <div className="pairs">
         {list.slice(pg * 6, pg * 6 + 6).map((n) => (
           <div key={n.id} className="connected">
-            <button onClick={() => open(n)}>
+            <button title={n.title + " · " + n.group} onClick={() => open(n)}>
               <Swatch t={n} />
               <span>{n.title}</span>
               <ArrowUpRight />

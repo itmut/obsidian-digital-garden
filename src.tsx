@@ -37,6 +37,8 @@ import { MapView, type Actions } from "./map";
 import { Links, Lookup, Swatch } from "./find";
 import { validate } from "./schema.mjs";
 import "./ui.css";
+import { Explorer, branchOf, numberTitles } from "./atlas";
+const noInk: NonNullable<Topic["ink"]> = [];
 const where = () => location.hash.slice(1);
 function word(n: number, one: string, few: string, many: string) {
   return (
@@ -82,7 +84,47 @@ function App() {
     notifier.current = window.setTimeout(() => Z(""), 3200);
   }
   const [expanded, expand] = useState(false);
-  function open(next: string) {
+  const trail = useRef<string[]>(where() ? [where()] : []);
+  const cursor = useRef(trail.current.length - 1);
+  const [writing, write] = useState(false);
+  const [branch, setBranch] = useState("");
+  const displayed = React.useMemo(
+    () => branchOf(items, branch),
+    [items, branch],
+  );
+  const last = useRef(where());
+  if (cur) last.current = cur.id;
+  function returnHere() {
+    const t =
+      items.find((t) => t.id === last.current) ||
+      items.find((t) => t.id === "0") ||
+      items[0];
+    if (t) open(t.id);
+  }
+  function toggleBranch() {
+    if (branch) {
+      setBranch("");
+      return;
+    }
+    const root = cur?.id || last.current;
+    if (!root || !items.some((t) => t.id === root))
+      return notify("сначала выбери тему");
+    setBranch(root);
+  }
+  useEffect(() => {
+    if (
+      branch &&
+      (!items.some((t) => t.id === branch) || (cur && !displayed.includes(cur)))
+    )
+      setBranch("");
+  }, [branch, displayed, id]);
+  function open(next: string, step = 0) {
+    if (next !== id) write(false);
+    if (next && branch && !displayed.some((t) => t.id === next)) setBranch("");
+    if (step) cursor.current += step;
+    else if (next && trail.current[cursor.current] !== next) {
+      trail.current.splice(++cursor.current, Infinity, next);
+    }
     if (!next) expand(false);
     U("");
     if (where() !== next)
@@ -98,6 +140,11 @@ function App() {
   function update(rows: Topic[], reset = false) {
     data.current = rows;
     S(rows);
+    if (reset) {
+      setBranch("");
+      trail.current = [];
+      cursor.current = -1;
+    }
     if (reset) R((v) => v + 1);
   }
   const localTimer = useRef(0);
@@ -114,6 +161,15 @@ function App() {
   }
   function changed(rows: Topic[], field = "", reset = false) {
     if (!admin) return;
+    if (
+      !field.endsWith("title") &&
+      (reset ||
+        rows.length !== data.current.length ||
+        rows.some(
+          (t, i) => t !== data.current[i] && tone(t) !== tone(data.current[i]),
+        ))
+    )
+      rows = numberTitles(rows);
     update(rows, reset);
     dirty.current = true;
     clearTimeout(localTimer.current);
@@ -142,7 +198,11 @@ function App() {
     rev.current = rec.id;
     A(owner);
 
-    update(rec.data, true);
+    update(numberTitles(rec.data), true);
+    if (where()) {
+      trail.current = [where()];
+      cursor.current = 0;
+    }
     const l = get(draftKey);
     if (owner && l) {
       try {
@@ -151,8 +211,11 @@ function App() {
           rec.id === tmp.id &&
           confirm("восстановить несохранённые правки?")
         ) {
+          for (const row of tmp.rows)
+            if (typeof row.title === "string" && !row.title.trim())
+              row.title = "без названия";
           validate(tmp.rows);
-          update(tmp.rows, true);
+          update(numberTitles(tmp.rows), true);
           dirty.current = true;
           M("есть правки");
         } else if (rec.id !== tmp.id)
@@ -166,7 +229,8 @@ function App() {
     if (pub || restore) map.current?.flush();
     if (working.current || !admin) return;
     clearTimeout(timer.current);
-    const rows = data.current;
+    const rows = numberTitles(data.current);
+    if (rows !== data.current) update(rows);
     if (!restore && JSON.stringify(rows).length > 5900000) {
       F("граф слишком большой для сохранения. уменьши изображения");
       M("ошибка");
@@ -242,7 +306,13 @@ function App() {
       .then(start)
       .catch((e) => F("не удалось загрузить граф · " + e.message));
     const pop = () => {
-      I(where());
+      const dest = where();
+      if (dest && dest !== trail.current[cursor.current]) {
+        if (trail.current[cursor.current - 1] === dest) cursor.current--;
+        else if (trail.current[cursor.current + 1] === dest) cursor.current++;
+        else trail.current.splice(++cursor.current, Infinity, dest);
+      }
+      I(dest);
     };
     window.addEventListener("popstate", pop);
     return () => window.removeEventListener("popstate", pop);
@@ -260,9 +330,37 @@ function App() {
       }
     };
     const key = (e: KeyboardEvent) => {
+      if (
+        (e.key === "Enter" || e.key === " ") &&
+        cur &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.repeat &&
+        !(e.target as HTMLElement)?.closest(
+          "input,textarea,select,button,a,[contenteditable=true],dialog",
+        )
+      ) {
+        e.preventDefault();
+        const allowed = new Set(displayed.map((t) => t.id));
+        const forward = trail.current[cursor.current + 1];
+        if (forward && allowed.has(forward)) {
+          open(forward, 1);
+          return;
+        }
+        const ordered = [...cur.links, ...related.map((t) => t.id)].filter(
+          (k) => allowed.has(k),
+        );
+        const next =
+          ordered.find((k) => !trail.current.includes(k)) ||
+          displayed[(displayed.indexOf(cur) + 1) % displayed.length]?.id;
+        if (next) open(next);
+        return;
+      }
       if (e.key === "Escape") {
         if (image) V("");
         else if (menu) U("");
+        else if (writing) write(false);
         else open("");
       }
       if (edit && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
@@ -288,6 +386,8 @@ function App() {
     }
   }, [id]);
   function add(parent?: Topic) {
+    if (data.current.length >= 10000)
+      return notify("достигнут предел в 10000 тем");
     map.current?.flush();
     let uid = crypto.randomUUID(),
       origin = parent || map.current?.centre() || { x: 0, y: 0 };
@@ -368,7 +468,7 @@ function App() {
     map.current?.flush();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(
-      new Blob([JSON.stringify(data.current, null, 2)], {
+      new Blob([JSON.stringify(numberTitles(data.current), null, 2)], {
         type: "application/json",
       }),
     );
@@ -397,6 +497,7 @@ function App() {
             className="brand"
             title="весь граф"
             onClick={() => {
+              setBranch("");
               open("");
               map.current?.fit();
             }}
@@ -452,7 +553,7 @@ function App() {
               <button
                 className="accent"
                 disabled={busy}
-                title="сохранить и опубликовать"
+                title={demo?.public ? "сохранить и опубликовать на GitHub Pages" : "сохранить для просмотра в этом браузере"}
                 onClick={() => save(true)}
               >
                 {busy ? <Loader /> : <Upload />}
@@ -521,12 +622,33 @@ function App() {
         </>
       )}
       <div className="work">
+        <Explorer
+          rows={items}
+          current={id}
+          branch={branch}
+          toggle={toggleBranch}
+          center={returnHere}
+          pick={onPick}
+        />
         {items.length > 0 && (
           <MapView
             count={word(items.length, "тема", "темы", "тем")}
             ref={map}
             key={"graph:" + epoch}
-            data={items}
+            data={displayed}
+            branch={branch}
+            ink={items[0]?.ink || noInk}
+            paint={(ink) => {
+              const first = data.current[0];
+              if (!edit || !first) return;
+              if (
+                ink.length > 350 ||
+                JSON.stringify([{ ...first, ink }, ...data.current.slice(1)])
+                  .length > 5899900
+              )
+                return notify("нет места для нового рисунка");
+              patch(first.id, { ink });
+            }}
             active={cur?.id || ""}
             editor={edit}
             moveGroup={(points) => {
@@ -562,7 +684,12 @@ function App() {
           />
         )}
         {cur && (
-          <aside key={"topic:" + id} className={expanded ? "expanded" : ""}>
+          <aside
+            key={"topic:" + id}
+            className={
+              (expanded ? "expanded " : "") + (writing && edit ? "writing" : "")
+            }
+          >
             <button
               className="sheetGrip"
               aria-expanded={expanded}
@@ -596,6 +723,10 @@ function App() {
                       maxLength={180}
                       placeholder="название темы"
                       value={cur.title}
+                      onBlur={() => {
+                        const fixed = numberTitles(data.current);
+                        if (fixed !== data.current) changed(fixed);
+                      }}
                       onChange={(e) =>
                         patch(id, { title: e.target.value }, id + "title")
                       }
@@ -609,8 +740,9 @@ function App() {
                           changed(
                             data.current
                               .filter((t) => t.id !== id)
-                              .map((t) => ({
+                              .map((t, i) => ({
                                 ...t,
+                                ...(!i && cur.ink ? { ink: cur.ink } : {}),
                                 links: t.links.filter((l) => l !== id),
                               })),
                           );
@@ -666,7 +798,7 @@ function App() {
                       apply={(cover) => patch(id, { cover })}
                     />
                   </div>
-                  <div className="legend">связь от этой темы</div>
+
                   <Lookup
                     items={items.filter(
                       (n) => n !== cur && !related.includes(n),
@@ -691,6 +823,8 @@ function App() {
               {edit && (
                 <Article
                   t={cur}
+                  writing={writing}
+                  toggle={() => write(!writing)}
                   patch={(v, field) => patch(id, v, field)}
                   onZoom={V}
                   notify={notify}
@@ -700,21 +834,15 @@ function App() {
             {!edit && (
               <div className="bottom">
                 <button
-                  onClick={() =>
-                    open(
-                      items[
-                        (items.indexOf(cur) + items.length - 1) % items.length
-                      ].id,
-                    )
-                  }
+                  disabled={cursor.current <= 0}
+                  onClick={() => open(trail.current[cursor.current - 1], -1)}
                 >
                   <ArrowLeft />
                   назад
                 </button>
                 <button
-                  onClick={() =>
-                    open(items[(items.indexOf(cur) + 1) % items.length].id)
-                  }
+                  disabled={cursor.current >= trail.current.length - 1}
+                  onClick={() => open(trail.current[cursor.current + 1], 1)}
                 >
                   далее
                   <ArrowRight />

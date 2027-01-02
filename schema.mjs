@@ -1,6 +1,6 @@
 function validate(rows) {
-  if (!Array.isArray(rows) || !rows.length || rows.length > 3000)
-    throw Error("нужно от 1 до 3000 тем");
+  if (!Array.isArray(rows) || !rows.length || rows.length > 10000)
+    throw Error("нужно от 1 до 10000 тем");
   const ids = new Set(rows.map((n) => n.id));
   if (ids.size !== rows.length) throw Error("повтор идентификатора");
   let count = 0;
@@ -47,12 +47,45 @@ function validate(rows) {
         !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(n.cover))
     )
       throw Error("неверное фото узла");
+    if (
+      n.ink !== undefined &&
+      (!Array.isArray(n.ink) ||
+        n.ink.length > 350 ||
+        n.ink.some(
+          (s) =>
+            !s ||
+            !Array.isArray(s.points) ||
+            s.points.length > 4096 ||
+            s.points.length < 2 ||
+            s.points.some(
+              (p) =>
+                !p ||
+                ![p.x, p.y].every(
+                  (x) => Number.isFinite(x) && Math.abs(x) < 1e7,
+                ),
+            ) ||
+            typeof s.color !== "string" ||
+            !/^#[a-f0-9]{6}$/i.test(s.color) ||
+            typeof s.dash !== "boolean" ||
+            !Number.isFinite(s.width) ||
+            s.width < 1 ||
+            s.width > 50 ||
+            !Number.isFinite(s.opacity) ||
+            s.opacity < 0 ||
+            s.opacity > 1,
+        ))
+    )
+      throw Error("проверь рисунки");
     if (n.pictures !== undefined) {
       if (!Array.isArray(n.pictures)) throw Error("неверные иллюстрации");
       let previous = 0;
       for (const image of n.pictures) {
         if (
-          (image.width!==undefined&&(!Number.isInteger(image.width)||image.width<15||image.width>100))||!Number.isInteger(image.at) ||
+          (image.width !== undefined &&
+            (!Number.isInteger(image.width) ||
+              image.width < 15 ||
+              image.width > 100)) ||
+          !Number.isInteger(image.at) ||
           image.at < previous ||
           image.at > n.body.length ||
           typeof image.src !== "string" ||
@@ -76,7 +109,7 @@ function validate(rows) {
       throw Error("неверное изображение");
     count += n.links.length;
   }
-  if (count > 12000) throw Error("слишком много связей");
+  if (count > 40000) throw Error("слишком много связей");
   return rows;
 }
 export { validate };

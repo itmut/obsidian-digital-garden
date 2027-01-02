@@ -25,3 +25,7 @@ module.exports = function (data) {
     "\n-->\n";
   return html + credits;
 };
+
+if (require.main === module) {
+  fs.writeFileSync("docs/index.html", module.exports());
+}

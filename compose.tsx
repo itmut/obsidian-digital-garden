@@ -14,16 +14,57 @@ function hue(h: number, l: number) {
   };
   return "#" + f(0) + f(8) + f(4);
 }
+function Wheel({ onColor }: { onColor: (s: string) => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current!.getContext("2d")!;
+    for (let y = 0; y < 240; y++)
+      for (let x = 0; x < 240; x++) {
+        const d = Math.hypot(x - 120, y - 120) / 120;
+        if (d > 1) continue;
+        c.fillStyle = hue(
+          ((Math.atan2(y - 120, x - 120) * 180) / Math.PI + 360) % 360,
+          1 - 0.8 * d,
+        );
+        c.fillRect(x, y, 1, 1);
+      }
+  }, []);
+  function pick(e: React.PointerEvent<HTMLCanvasElement>) {
+    const el = e.currentTarget,
+      box = el.getBoundingClientRect();
+    const x = ((e.clientX - box.left) / box.width) * 2 - 1,
+      y = ((e.clientY - box.top) / box.height) * 2 - 1;
+    onColor(
+      hue(
+        ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360,
+        1 - 0.8 * Math.min(1, Math.hypot(x, y)),
+      ),
+    );
+  }
+  return (
+    <canvas
+      className="wheelHue"
+      ref={ref}
+      width={240}
+      height={240}
+      title="выбрать оттенок"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        pick(e);
+      }}
+      onPointerMove={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) pick(e);
+      }}
+    />
+  );
+}
 const shades = [
   ...palette,
-  "#f5f5f5",
-  "#d0d0d0",
-  "#949494",
-  "#525252",
-  "#292929",
-  ...[0.86, 0.75, 0.66, 0.57, 0.48, 0.39, 0.3, 0.2].flatMap((l) =>
-    Array.from({ length: 12 }, (_, i) => hue(i * 30, l)),
-  ),
+  "#ffffff",
+  "#bbbbbb",
+  "#777777",
+  "#444444",
+  "#000000",
 ];
 const key = prefKey + ".favorites";
 const matches = (x: string) => /^#[0-9a-f]{6}$/i.test(x);
@@ -151,13 +192,15 @@ export function Color({
               <span>весь раздел «{topic.group.trim()}»</span>
             </label>
           )}
-          <div className="chips">{shades.map(chip)}</div>
+
           {list.length > 0 && (
             <>
               <small>сохранённые</small>
               <div className="chips favorites">{list.map(chip)}</div>
             </>
           )}
+          <Wheel onColor={H} />
+          <div className="chips">{shades.map(chip)}</div>
         </div>
       )}
     </div>
@@ -165,6 +208,8 @@ export function Color({
 }
 type Pic = { width?: number; src: string; at: number };
 type Props = {
+  writing?: boolean;
+  toggle?: () => void;
   t: Topic;
   patch?: (v: Partial<Topic>, field?: string) => void;
   onZoom: (v: string) => void;
@@ -217,7 +262,7 @@ function Text({
     />
   );
 }
-export function Article({ t, patch, onZoom, notify }: Props) {
+export function Article({ t, patch, onZoom, notify, writing, toggle }: Props) {
   const [cut, C] = useState(-1);
   const pics: Pic[] =
     t.pictures ?? (t.pic ? [{ src: t.pic, at: t.body.length }] : []);
@@ -284,7 +329,15 @@ export function Article({ t, patch, onZoom, notify }: Props) {
       )}
       {patch && (
         <div className="writebar">
-          текст
+          <span style={{ marginRight: "auto" }}>текст</span>
+          <button
+            className="writer"
+            aria-pressed={writing}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={toggle}
+          >
+            {writing ? "свернуть" : "развернуть"}
+          </button>
           <button
             title="вставить изображение в позицию курсора"
             onClick={() => input.current?.click()}

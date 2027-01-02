@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "demo": "node standalone.cjs",
     "test": "node test.cjs",
-    "github": "node github.cjs"
+    "github": "node github.cjs",
+    "pages": "npm run build && node public.cjs"
   },
   "keywords": [],
   "author": "",
