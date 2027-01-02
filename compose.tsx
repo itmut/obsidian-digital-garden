@@ -392,6 +392,29 @@ export function Article({ t, patch, onZoom, notify, writing, toggle }: Props) {
                 />
               ) : (
                 piece
+                  .split(
+                    /(https:\/\/(?:plato\.stanford\.edu|www\.reddit\.com|otvet\.mail\.ru)\/[a-zA-Z0-9_\/-]+)/g,
+                  )
+                  .map((part, k) =>
+                    k % 2 ? (
+                      <a
+                        key={k}
+                        className="readingSource"
+                        href={part}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {part.includes("stanford")
+                          ? "разбор идеи · Stanford Encyclopedia"
+                          : part.includes("reddit")
+                            ? "обсуждение · Reddit"
+                            : "обсуждение · Ответы Mail"}{" "}
+                        ↗
+                      </a>
+                    ) : (
+                      part
+                    ),
+                  )
               )}
               {pics[i] && (
                 <figure>

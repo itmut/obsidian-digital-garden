@@ -16,6 +16,8 @@ import {
   Download,
   Upload,
   History,
+  Columns2,
+  X as CloseTab,
   Eye,
   Pencil,
   Loader,
@@ -103,6 +105,40 @@ function App() {
     () => branchOf(layout(items), branch),
     [items, branch],
   );
+  const [tabs, setTabs] = useState<string[]>([]);
+  const [fixed, setFixed] = useState("");
+  const byKey = React.useMemo(
+    () => new Map(items.map((t) => [t.id, t])),
+    [items],
+  );
+  const pinned = !edit && fixed !== id ? byKey.get(fixed) : undefined;
+  const tabBar = useRef<HTMLDivElement>(null);
+  const scrolls = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    if (edit || !cur) return;
+    setTabs((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    const node = document.querySelector<HTMLElement>("aside>.inner");
+    if (node) node.scrollTop = scrolls.current.get(id) ?? 0;
+    return () => {
+      if (node) scrolls.current.set(id, node.scrollTop);
+    };
+  }, [edit, id, !!cur]);
+  useLayoutEffect(() => {
+    const rail = tabBar.current,
+      btn = rail?.querySelector<HTMLElement>("[aria-current=true]");
+    if (rail && btn)
+      rail.scrollTo({
+        left: btn.offsetLeft - (rail.clientWidth - btn.offsetWidth) / 2,
+        behavior: "smooth",
+      });
+  }, [tabs, id]);
+  function drop(k: string) {
+    const rest = tabs.filter((x) => x !== k && byKey.has(x));
+    if (k === fixed) setFixed("");
+    if (k === id)
+      open(rest[Math.max(0, tabs.indexOf(k) - 1)] || rest.at(-1) || "");
+    setTabs(rest);
+  }
   const last = useRef(where());
   if (cur) last.current = cur.id;
   useEffect(() => {
@@ -147,6 +183,7 @@ function App() {
   }, [branch, displayed, id]);
   function open(next: string, step = 0) {
     if (next !== id) write(false);
+    if (!next) setFixed("");
     if (next && branch && !displayed.some((t) => t.id === next)) setBranch("");
     if (step) cursor.current += step;
     else if (next && trail.current[cursor.current] !== next) {
@@ -169,6 +206,9 @@ function App() {
     S(rows);
     if (reset) {
       setBranch("");
+      setTabs([]);
+      setFixed("");
+      scrolls.current.clear();
       trail.current = [];
       cursor.current = -1;
     }
@@ -520,6 +560,43 @@ function App() {
       notify("импорт: " + (e as Error).message);
     }
   }
+  async function addPublished() {
+    if (!edit || working.current) return;
+    U("");
+    try {
+      const remote = await live();
+      const existing = new Map(data.current.map((t) => [t.id, t]));
+      const additions = remote.data.filter((t: Topic) => !existing.has(t.id));
+      if (!additions.length) return notify("все опубликованные темы уже есть");
+      if (
+        !confirm(
+          "Добавить отсутствующие темы с сайта (" +
+            additions.length +
+            ")? В том числе ранее удалённые. Текст существующих тем не изменится.",
+        )
+      )
+        return;
+      const added = new Set(additions.map((t: Topic) => t.id));
+      const rows: Topic[] = data.current
+        .map((t) => {
+          const extra =
+            remote.data
+              .find((x: Topic) => x.id === t.id)
+              ?.links.filter((k: string) => added.has(k)) || [];
+          return extra.length
+            ? { ...t, links: [...new Set<string>([...t.links, ...extra])] }
+            : t;
+        })
+        .concat(additions);
+      validate(rows);
+      if (JSON.stringify(rows).length > 5899900)
+        throw Error("недостаточно места в черновике");
+      changed(rows);
+      notify("добавлено тем: " + added.size);
+    } catch (e) {
+      F((e as Error).message);
+    }
+  }
   const [backup, setBackup] = useState<Topic[] | null>(null);
   const resetting = useRef(false);
   async function resetDraft(undo = false) {
@@ -610,93 +687,101 @@ function App() {
         (cur ? "withPanel" : "")
       }
     >
-      <header inert={quiet || resetting.current}>
-        <div className="wordmark">
-          <button
-            className="brand"
-            title="весь граф"
-            onClick={() => {
-              setBranch("");
-              open("");
-              map.current?.fit();
-            }}
-          >
-            <svg
-              width="48"
-              height="36"
-              viewBox="0 0 48 36"
-              fill="none"
-              stroke="#fc514b"
-              strokeWidth="2.5"
-            >
-              <circle cx="18" cy="18" r="15" />
-              <circle cx="30" cy="18" r="15" />
-            </svg>
-            <b>
-              coss.<span>АТЛАС</span>
-            </b>
-          </button>
-          <a
-            href="https://t.me/cossium"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            @cossium
-          </a>
-        </div>
-        <div className="searchbox">
-          <div className="total">
-            {word(items.length, "тема", "темы", "тем")}
-          </div>
-          <Lookup
-            items={items}
-            choose={(t) => {
-              expand(false);
-              onPick(t);
-            }}
-            sign={sign}
-          />
-        </div>
-        <div id="tools" />
-        {edit && (
-          <div className="saved" role="note" aria-live="polite">
-            <span>{status}</span>
-          </div>
-        )}
-        <div className="bar">
-          {edit && (
-            <>
-              <button className="add" title="новая тема" onClick={() => add()}>
-                <Plus />
-              </button>
+      <div className="shutter">
+        <div className="headerClip">
+          <header inert={quiet || resetting.current}>
+            <div className="wordmark">
               <button
-                className="accent"
-                disabled={busy}
-                title={
-                  demo?.public
-                    ? "сохранить и опубликовать на GitHub Pages"
-                    : "сохранить для просмотра в этом браузере"
-                }
-                onClick={() => save(true)}
+                className="brand"
+                title="весь граф"
+                onClick={() => {
+                  setBranch("");
+                  open("");
+                  map.current?.fit();
+                }}
               >
-                {busy ? <Loader /> : <Upload />}
-                <span>{busy ? "сохраняю" : "сохранить"}</span>
+                <svg
+                  width="48"
+                  height="36"
+                  viewBox="0 0 48 36"
+                  fill="none"
+                  stroke="#fc514b"
+                  strokeWidth="2.5"
+                >
+                  <circle cx="18" cy="18" r="15" />
+                  <circle cx="30" cy="18" r="15" />
+                </svg>
+                <b>
+                  coss.<span>АТЛАС</span>
+                </b>
               </button>
-            </>
-          )}
-          {admin && preview && (
-            <button className="accent" onClick={glance}>
-              <Pencil />
-              правка
-            </button>
-          )}
-          {edit && (
-            <button title="действия" onClick={() => toggle("more")}>
-              <MoreHorizontal />
-            </button>
-          )}
+              <a
+                href="https://t.me/cossium"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                @cossium
+              </a>
+            </div>
+            <div className="searchbox">
+              <div className="total">
+                {word(items.length, "тема", "темы", "тем")}
+              </div>
+              <Lookup
+                items={items}
+                choose={(t) => {
+                  expand(false);
+                  onPick(t);
+                }}
+                sign={sign}
+              />
+            </div>
+            <div id="tools" />
+            {edit && (
+              <div className="saved" role="note" aria-live="polite">
+                <span>{status}</span>
+              </div>
+            )}
+            <div className="bar">
+              {edit && (
+                <>
+                  <button
+                    className="add"
+                    title="новая тема"
+                    onClick={() => add()}
+                  >
+                    <Plus />
+                  </button>
+                  <button
+                    className="accent"
+                    disabled={busy}
+                    title={
+                      demo?.public
+                        ? "сохранить и опубликовать на GitHub Pages"
+                        : "сохранить для просмотра в этом браузере"
+                    }
+                    onClick={() => save(true)}
+                  >
+                    {busy ? <Loader /> : <Upload />}
+                    <span>{busy ? "сохраняю" : "сохранить"}</span>
+                  </button>
+                </>
+              )}
+              {admin && preview && (
+                <button className="accent" onClick={glance}>
+                  <Pencil />
+                  правка
+                </button>
+              )}
+              {edit && (
+                <button title="действия" onClick={() => toggle("more")}>
+                  <MoreHorizontal />
+                </button>
+              )}
+            </div>
+          </header>
         </div>
-      </header>
+      </div>
       {menu && (
         <>
           <div className="cover" onClick={() => U("")} />
@@ -713,6 +798,12 @@ function App() {
               <button disabled={busy} onClick={() => resetDraft(true)}>
                 <History />
                 вернуть черновик
+              </button>
+            )}
+            {demo?.public && (
+              <button disabled={busy} onClick={addPublished}>
+                <Plus />
+                добавить темы с сайта
               </button>
             )}
             <button onClick={download}>
@@ -827,7 +918,9 @@ function App() {
         {cur && (
           <aside
             className={
-              (expanded ? "expanded " : "") + (writing && edit ? "writing" : "")
+              (expanded ? "expanded " : "") +
+              (pinned ? "duo " : "") +
+              (writing && edit ? "writing" : "")
             }
           >
             <Handles name="topic" />
@@ -841,6 +934,39 @@ function App() {
             >
               {expanded ? <ChevronsDown /> : <ChevronsUp />}
             </button>
+            {!edit && tabs.length > 1 && (
+              <div
+                className="readerTabs"
+                ref={tabBar}
+                onWheel={(e) => {
+                  if (Math.abs(e.deltaY) > Math.abs(e.deltaX))
+                    e.currentTarget.scrollLeft += e.deltaY;
+                }}
+              >
+                {tabs.map((k) => {
+                  const t = byKey.get(k);
+                  return (
+                    t && (
+                      <span key={k} className={fixed === k ? "held" : ""}>
+                        <button
+                          aria-current={k === id}
+                          title={t.title}
+                          onClick={() => open(k)}
+                        >
+                          {t.title}
+                        </button>
+                        <button
+                          title={"закрыть вкладку «" + t.title + "»"}
+                          onClick={() => drop(k)}
+                        >
+                          <CloseTab />
+                        </button>
+                      </span>
+                    )
+                  );
+                })}
+              </div>
+            )}
             {!edit && (
               <div className="panelTop">
                 <small>
@@ -848,11 +974,58 @@ function App() {
                   {cur.group || "тема"}
                 </small>
                 <div>
-                  <button title="закрыть" onClick={() => open("")}>
+                  <button
+                    className="compare"
+                    aria-pressed={!!fixed}
+                    title={
+                      fixed
+                        ? "закончить сравнение"
+                        : "закрепить и открыть вторую тему"
+                    }
+                    onClick={() => {
+                      if (fixed) {
+                        setFixed("");
+                        return;
+                      }
+                      setFixed(id);
+                      const other = tabs
+                        .slice()
+                        .reverse()
+                        .find((k) => k !== id && byKey.has(k));
+                      if (other) open(other);
+                      else notify("выбери ещё одну тему на карте или в поиске");
+                    }}
+                  >
+                    <Columns2 />
+                  </button>
+                  <button
+                    title="закрыть"
+                    onClick={() => {
+                      setFixed("");
+                      open("");
+                    }}
+                  >
                     <X />
                   </button>
                 </div>
               </div>
+            )}
+            {pinned && (
+              <section key={"fixed" + pinned.id} className="readPair">
+                <small>{pinned.group}</small>
+                <h1>{pinned.title}</h1>
+                <Article t={pinned} onZoom={V} notify={notify} />
+                <Links
+                  items={items.filter(
+                    (t) =>
+                      pinned.links.includes(t.id) ||
+                      t.links.includes(pinned.id),
+                  )}
+                  edit={false}
+                  open={onPick}
+                  remove={() => {}}
+                />
+              </section>
             )}
             <div key={id} className="inner">
               {edit ? (

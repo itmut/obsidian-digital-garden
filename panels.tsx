@@ -32,10 +32,7 @@ const initial: Record<string, number[]> = {
   "18": [-531, 381, -411, 167],
 };
 export function layout(rows: Topic[]) {
-  if (
-    !rows.some((t) => t.id === "0" && t.title === "coss.")
-  )
-    return rows;
+  if (!rows.some((t) => t.id === "0" && t.title === "coss.")) return rows;
   return rows.map((t) => {
     const a = initial[t.id];
     return a && Math.round(t.x) === a[0] && Math.round(t.y) === a[1]
@@ -43,7 +40,14 @@ export function layout(rows: Topic[]) {
       : t;
   });
 }
-type Placement = { w?: number; x?: number; y?: number; h?: number; original?: number; expanded?: boolean };
+type Placement = {
+  w?: number;
+  x?: number;
+  y?: number;
+  h?: number;
+  original?: number;
+  expanded?: boolean;
+};
 const clamp = (v: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(v, hi));
 export function Handles({ name }: { name: "topic" | "tree" | "mini" }) {
@@ -72,8 +76,7 @@ export function Handles({ name }: { name: "topic" | "tree" | "mini" }) {
       const w = area.clientWidth,
         h = area.clientHeight;
       if (!w || !h) return;
-      const enabled =
-        !compact();
+      const enabled = !compact();
       const floating = enabled && cfg.x != null;
       panel.classList.toggle("floating", floating);
       const max = mini
@@ -81,7 +84,11 @@ export function Handles({ name }: { name: "topic" | "tree" | "mini" }) {
         : left
           ? Math.min(530, w - 60)
           : Math.min(w - 100, 980);
-      if (enabled && (!left || panel.classList.contains("unfolded")) && cfg.w != null)
+      if (
+        enabled &&
+        (!left || panel.classList.contains("unfolded")) &&
+        cfg.w != null
+      )
         panel.style.width =
           clamp(
             cfg.w,
@@ -95,23 +102,73 @@ export function Handles({ name }: { name: "topic" | "tree" | "mini" }) {
       if (mini && cfg.w != null)
         panel.style.height = (parseFloat(panel.style.width) * 2) / 3 + "px";
       else panel.style.removeProperty("height");
-      if (enabled && !mini && cfg.h && (!left || panel.classList.contains("unfolded"))) panel.style.height=clamp(cfg.h,210,h-30)+"px";
-      else if (floating && !mini && !left) {
-        panel.style.height =
-          Math.max(150, h - clamp(cfg.y!, 6, h - 260) - 8) + "px";
-      }
+      if (
+        enabled &&
+        !mini &&
+        cfg.h &&
+        (!left || panel.classList.contains("unfolded"))
+      )
+        panel.style.height = clamp(cfg.h, 210, h - 30) + "px";
+      else if (floating && !mini && !left) panel.style.height = h - 12 + "px";
+      const topic = !mini && !left;
       if (floating) {
         const r = panel.getBoundingClientRect();
-        panel.style.left = clamp(cfg.x!, 6, w - r.width - 6) + "px";
-        panel.style.top = clamp(cfg.y!, 6, h - r.height - 6) + "px";
+        panel.style.left =
+          clamp(
+            cfg.x!,
+            topic ? 58 - r.width / 2 : 6,
+            topic ? w - r.width / 2 - 58 : w - r.width - 6,
+          ) + "px";
+        panel.style.top =
+          clamp(cfg.y!, 6, topic ? h - 42 : h - r.height - 6) + "px";
       } else {
         panel.style.removeProperty("left");
         panel.style.removeProperty("top");
+      }
+      if (mini) {
+        panel.style.removeProperty("translate");
+        const tree = area.parentElement?.querySelector<HTMLElement>(
+          ".explorer:not(.unfolded)",
+        );
+        if (tree && panel.offsetWidth) {
+          const a = area.getBoundingClientRect(),
+            t = tree.getBoundingClientRect(),
+            m = panel.getBoundingClientRect();
+          if (
+            m.left < t.right + 5 &&
+            m.right > t.left - 5 &&
+            m.top < t.bottom + 5 &&
+            m.bottom > t.top - 5
+          ) {
+            const fits = [
+              [0, t.bottom + 6 - m.top],
+              [0, t.top - 6 - m.bottom],
+              [t.right + 6 - m.left, 0],
+              [t.left - 6 - m.right, 0],
+            ]
+              .filter(
+                ([dx, dy]) =>
+                  m.left + dx >= a.left &&
+                  m.right + dx <= a.right &&
+                  m.top + dy >= a.top &&
+                  m.bottom + dy <= a.bottom,
+              )
+              .sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+            const [dx, dy] = fits[0] ?? [0, t.bottom + 6 - m.top];
+            panel.style.translate = dx + "px " + dy + "px";
+          }
+        }
       }
     }
     const ro = new ResizeObserver(apply);
     ro.observe(area);
     ro.observe(panel);
+    const tree = mini ? area.parentElement?.querySelector(".explorer") : null;
+    const watch = new MutationObserver(apply);
+    if (tree) {
+      watch.observe(tree, { attributes: true });
+      ro.observe(tree);
+    }
     apply();
     let finish = () => {};
     function begin(e: PointerEvent) {
@@ -139,10 +196,13 @@ export function Handles({ name }: { name: "topic" | "tree" | "mini" }) {
           panel.classList.add("manualMini");
           cfg.w = r.width;
         }
-        if(el.classList.contains("panelBottom")) cfg.h=clamp(r.height+dy,210,a.height-12-y);
+        if (el.classList.contains("panelBottom"))
+          cfg.h = clamp(r.height + dy, 210, a.height - 12 - y);
         else if (resize) {
-          cfg.expanded=false;
-          panel.querySelector(".miniPlus")?.setAttribute("aria-pressed","false");
+          cfg.expanded = false;
+          panel
+            .querySelector(".miniPlus")
+            ?.setAttribute("aria-pressed", "false");
           cfg.w = clamp(
             r.width + (left ? dx : -dx),
             mini ? 130 : left ? 202 : panel.closest(".edit") ? 410 : 320,
@@ -150,16 +210,15 @@ export function Handles({ name }: { name: "topic" | "tree" | "mini" }) {
           );
           if (!left && cfg.x != null) cfg.x = x + r.width - cfg.w;
         } else {
-          cfg.x = clamp(x + dx, 6, a.width - r.width - 6);
+          cfg.x =
+            mini || left
+              ? clamp(x + dx, 6, a.width - r.width - 6)
+              : clamp(x + dx, 58 - r.width / 2, a.width - r.width / 2 - 58);
           cfg.y = clamp(
             y + dy,
             6,
             a.height -
-              (mini
-                ? r.height
-                : left
-                  ? Math.min(r.height, 180)
-                  : Math.min(r.height, 260)) -
+              (mini ? r.height : left ? Math.min(r.height, 180) : 36) -
               6,
           );
         }
@@ -176,7 +235,7 @@ export function Handles({ name }: { name: "topic" | "tree" | "mini" }) {
     }
     const reset = () => {
       cfg = {};
-      panel.querySelector(".miniPlus")?.setAttribute("aria-pressed","false");
+      panel.querySelector(".miniPlus")?.setAttribute("aria-pressed", "false");
       save();
       panel.classList.remove("manualMini", "big");
       apply();
@@ -194,8 +253,14 @@ export function Handles({ name }: { name: "topic" | "tree" | "mini" }) {
       plus.setAttribute("aria-pressed", String(!!cfg.expanded));
       plus.onclick = () => {
         const r = panel.getBoundingClientRect();
-        if (cfg.expanded) { cfg.w = cfg.original; cfg.expanded = false; }
-        else { cfg.original = r.width; cfg.expanded = true; cfg.w = Math.min(460, r.width*1.52); }
+        if (cfg.expanded) {
+          cfg.w = cfg.original;
+          cfg.expanded = false;
+        } else {
+          cfg.original = r.width;
+          cfg.expanded = true;
+          cfg.w = Math.min(460, r.width * 1.52);
+        }
         plus.setAttribute("aria-pressed", String(cfg.expanded));
         panel.classList.add("manualMini");
         apply();
@@ -204,7 +269,12 @@ export function Handles({ name }: { name: "topic" | "tree" | "mini" }) {
     }
     return () => {
       ro.disconnect();
-      if (left) { panel.classList.remove("floating"); for(const prop of ["left","top","width","height"])panel.style.removeProperty(prop); }
+      watch.disconnect();
+      if (left) {
+        panel.classList.remove("floating");
+        for (const prop of ["left", "top", "width", "height"])
+          panel.style.removeProperty(prop);
+      }
       finish();
     };
   }, [name]);
@@ -219,7 +289,9 @@ export function Handles({ name }: { name: "topic" | "tree" | "mini" }) {
       <button className="panelHome" title="вернуть на место">
         <RotateCcw />
       </button>
-      {name !== "mini" && <span className="panelBottom" title="изменить высоту" />}
+      {name !== "mini" && (
+        <span className="panelBottom" title="изменить высоту" />
+      )}
       <span className="panelResize" title="изменить ширину" />
     </div>
   );

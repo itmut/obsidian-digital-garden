@@ -14,6 +14,8 @@ import {
   Scan,
   BoxSelect,
   PenLine,
+  Map as MiniIcon,
+  EyeOff,
   Undo2,
   Redo2,
   Eraser,
@@ -61,6 +63,13 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
     nodes = useRef(new Map<string, HTMLButtonElement>()),
     agent = useRef<any>(null);
   const [orbit, setOrbit] = useState(false);
+  const [miniOff, setMiniOff] = useState(() => get("atlas.hideMini") === "1");
+  function flipMini() {
+    try {
+      localStorage.setItem("atlas.hideMini", miniOff ? "0" : "1");
+    } catch {}
+    setMiniOff(!miniOff);
+  }
   const spatial = orbit;
   const raster = true;
   const [pen, penSet] = useState(false),
@@ -238,7 +247,9 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       motion = 0,
       lastPct = 0;
     let portrait = false;
-    const space = spatial;
+    let space = false,
+      blend = 0,
+      flight = 0;
     let yaw = 0.24,
       pitch = -0.19,
       pressYaw = 0,
@@ -312,9 +323,9 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       for (const { x, y, h, v } of planes) {
         const t = h * ca - x * sa,
           k = dist / (dist - t * cb - y * sb);
-        v.x = cx + (x * ca + h * sa) * k;
-        v.y = cy + (y * cb - t * sb) * k;
-        v.k = k;
+        v.x = cx + x + ((x * ca + h * sa) * k - x) * blend;
+        v.y = cy + y + ((y * cb - t * sb) * k - y) * blend;
+        v.k = 1 + (k - 1) * blend;
       }
       dirtyMini = true;
     }
@@ -647,6 +658,22 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       previousID = "",
       lastID = "";
     function paint() {
+      const power = Math.log2(Math.max(0.001, z));
+      const frac = power - Math.floor(power);
+      const step = 18 * 2 ** frac;
+      const layer = (v: number) => v + "px " + v + "px";
+      const pos = (v: number) =>
+        (ox % v) - v / 2 + "px " + ((oy % v) - v / 2) + "px";
+      root.style.backgroundSize = layer(step) + "," + layer(step / 2);
+      root.style.backgroundPosition = pos(step) + "," + pos(step / 2);
+      root.style.setProperty(
+        "--fine",
+        String(Math.max(0, frac * 2 - 1) * 0.14),
+      );
+      root.style.setProperty(
+        "--coarse",
+        String(0.14 * (1 - Math.max(0, frac * 2 - 1))),
+      );
       overview();
       raf = 0;
       if (motion) {
@@ -1594,7 +1621,9 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
     function down(e: PointerEvent) {
       box = root.getBoundingClientRect();
       if (
-        (e.target as HTMLElement).closest(".paintTools,.atlasMini,.boxSelect")
+        (e.target as HTMLElement).closest(
+          ".paintTools,.atlasMini,.boxSelect,.showMini",
+        )
       )
         return;
       if (tool.current.pen && e.button !== 0) return;
@@ -1691,7 +1720,9 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
     }
     function move(e: PointerEvent) {
       if (
-        (e.target as HTMLElement).closest(".paintTools,.atlasMini,.boxSelect")
+        (e.target as HTMLElement).closest(
+          ".paintTools,.atlasMini,.boxSelect,.showMini",
+        )
       )
         return;
       if (stroke && inkPointer === e.pointerId) {
@@ -1897,6 +1928,50 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       fit,
       focus,
       centre,
+      dimension(enable: boolean) {
+        cancelAnimationFrame(flight);
+        if (!space && !enable) return;
+        stopWheel();
+        cancelAnimationFrame(anim);
+        fast = false;
+        stop();
+        selected.clear();
+        endBox();
+        stroke = undefined;
+        wire = null;
+        drag = null;
+        const origin = blend,
+          time = performance.now();
+        const p =
+          w.byId.get(latest.current.active) ??
+          w.points.reduce(
+            (best, n) =>
+              Math.hypot(sx(n) * z + ox - W / 2, sy(n) * z + oy - H / 2) <
+              Math.hypot(sx(best) * z + ox - W / 2, sy(best) * z + oy - H / 2)
+                ? n
+                : best,
+            w.points[0],
+          );
+        space = true;
+        const advance = (now: number) => {
+          const a = reduced ? 1 : Math.min(1, Math.max(0, (now - time) / 535));
+          const x = p ? sx(p) : 0,
+            y = p ? sy(p) : 0;
+          blend = origin + ((enable ? 1 : 0) - origin) * a * a * (3 - 2 * a);
+          project();
+          if (p) {
+            ox += (x - sx(p)) * z;
+            oy += (y - sy(p)) * z;
+          }
+          if (a < 1) flight = requestAnimationFrame(advance);
+          else {
+            space = enable;
+            dirtyMini = true;
+          }
+          queued();
+        };
+        advance(time);
+      },
       cancelTool: () => {
         hover = "";
         cancel();
@@ -1933,12 +2008,14 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       stopWheel();
       clearTimeout(settle);
       disposed = true;
+      cancelAnimationFrame(flight);
       ro.disconnect();
       for (const [name, fn] of bindings) root.removeEventListener(name, fn);
       cancelAnimationFrame(anim);
       cancelAnimationFrame(raf);
     };
-  }, [spatial, raster]);
+  }, [raster]);
+  useLayoutEffect(() => agent.current.dimension(spatial), [spatial]);
   useLayoutEffect(
     () => agent.current.update(),
     [signature, props.editor, graph],
@@ -1966,7 +2043,23 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         if (props.editor) e.preventDefault();
       }}
     >
-      <div className="atlasMini" hidden title="обзор атласа">
+      {miniOff && (
+        <button
+          className="showMini"
+          title="показать мини-карту"
+          onClick={flipMini}
+        >
+          <MiniIcon />
+        </button>
+      )}
+      <div className="atlasMini" data-off={miniOff} hidden title="обзор атласа">
+        <button
+          className="hideMini"
+          title="скрыть мини-карту"
+          onClick={flipMini}
+        >
+          <EyeOff />
+        </button>
         <button className="miniPlus" title="изменить размер мини-карты">
           ⤢
         </button>
