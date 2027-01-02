@@ -1,3 +1,4 @@
+import { Handles, readerRows, layout } from "./panels";
 import React, { useLayoutEffect, useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -55,7 +56,7 @@ function word(n: number, one: string, few: string, many: string) {
 }
 function App() {
   const [admin, A] = useState(false),
-    [items, S] = useState<Topic[]>([]),
+    [allRows, S] = useState<Topic[]>([]),
     [id, I] = useState(where),
     [epoch, R] = useState(0);
   const [menu, U] = useState(""),
@@ -65,7 +66,12 @@ function App() {
     [toast, Z] = useState(""),
     [image, V] = useState(""),
     [preview, P] = useState(false);
+  const [quiet, setQuiet] = useState(false);
   const edit = admin && !preview,
+    items = React.useMemo(
+      () => (edit ? allRows : readerRows(allRows)),
+      [allRows, edit],
+    ),
     cur = items.find((n) => n.id === id),
     map = useRef<Actions>(null),
     file = useRef<HTMLInputElement>(null);
@@ -92,6 +98,7 @@ function App() {
     () => branchOf(items, branch),
     [items, branch],
   );
+  const scene = React.useMemo(() => branchOf(layout(items), branch), [items, branch]);
   const last = useRef(where());
   if (cur) last.current = cur.id;
   function returnHere() {
@@ -331,6 +338,26 @@ function App() {
     };
     const key = (e: KeyboardEvent) => {
       if (
+        e.code === "KeyH" &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.repeat &&
+        !(e.target as HTMLElement)?.closest(
+          "input,textarea,select,dialog,[contenteditable=true]",
+        )
+      ) {
+        U("");
+        setQuiet((v) => !v);
+        return;
+      }
+      if (e.key === "/" && quiet) {
+        setQuiet(false);
+        requestAnimationFrame(() =>
+          document.querySelector<HTMLInputElement>(".global input")?.focus(),
+        );
+      }
+      if (
         (e.key === "Enter" || e.key === " ") &&
         cur &&
         !e.ctrlKey &&
@@ -394,7 +421,7 @@ function App() {
     let { x, y } = origin;
     for (let i = 0; i < 5000; i++) {
       const angle = i * 2.39996 - 0.51;
-      const r = 142 * Math.sqrt(1 + Math.floor(i / 6));
+      const r = 119 * Math.sqrt(1 + Math.floor(i / 6));
       if (!parent && i === 0) {
         x = origin.x;
         y = origin.y;
@@ -486,12 +513,13 @@ function App() {
   return (
     <main
       className={
+        (quiet ? "quiet " : "") +
         (admin ? "admin " : "") +
         (edit ? "edit " : "") +
         (cur ? "withPanel" : "")
       }
     >
-      <header>
+      <header inert={quiet}>
         <div className="wordmark">
           <button
             className="brand"
@@ -553,7 +581,11 @@ function App() {
               <button
                 className="accent"
                 disabled={busy}
-                title={demo?.public ? "сохранить и опубликовать на GitHub Pages" : "сохранить для просмотра в этом браузере"}
+                title={
+                  demo?.public
+                    ? "сохранить и опубликовать на GitHub Pages"
+                    : "сохранить для просмотра в этом браузере"
+                }
                 onClick={() => save(true)}
               >
                 {busy ? <Loader /> : <Upload />}
@@ -629,13 +661,18 @@ function App() {
           toggle={toggleBranch}
           center={returnHere}
           pick={onPick}
+          quiet={quiet}
+          hide={() => {
+            U("");
+            setQuiet(!quiet);
+          }}
         />
         {items.length > 0 && (
           <MapView
             count={word(items.length, "тема", "темы", "тем")}
             ref={map}
             key={"graph:" + epoch}
-            data={displayed}
+            data={scene}
             branch={branch}
             ink={items[0]?.ink || noInk}
             paint={(ink) => {
@@ -685,11 +722,11 @@ function App() {
         )}
         {cur && (
           <aside
-            key={"topic:" + id}
             className={
               (expanded ? "expanded " : "") + (writing && edit ? "writing" : "")
             }
           >
+            <Handles name="topic" />
             <button
               className="sheetGrip"
               aria-expanded={expanded}
@@ -713,7 +750,7 @@ function App() {
                 </div>
               </div>
             )}
-            <div className="inner">
+            <div key={id} className="inner">
               {edit ? (
                 <>
                   <div className="topicHead">

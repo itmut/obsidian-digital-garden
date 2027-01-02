@@ -1,3 +1,5 @@
+import { Handles } from "./panels";
+import { PanelTopClose, PanelTopOpen } from "lucide-react";
 import React, { useState, useMemo } from "react";
 import {
   Folder,
@@ -71,7 +73,11 @@ export function Explorer({
   toggle,
   center,
   pick,
+  quiet,
+  hide,
 }: {
+  quiet: boolean;
+  hide: () => void;
   rows: Topic[];
   current: string;
   branch: string;
@@ -92,7 +98,12 @@ export function Explorer({
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(t);
     }
-    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0], "ru"));
+    return [...map.entries()].sort(
+      (a, b) =>
+        Number(a[0] === "без раздела") - Number(b[0] === "без раздела") ||
+        Number(b[0] === "точка отсчёта") - Number(a[0] === "точка отсчёта") ||
+        a[0].localeCompare(b[0], "ru"),
+    );
   }, [show ? rows : null, q]);
   return (
     <div className={"explorer" + (show ? " unfolded" : "")}>
@@ -126,7 +137,16 @@ export function Explorer({
           <GitBranch />
           {branch ? "весь граф" : ""}
         </button>
+        <button
+          className="foldTop"
+          title={quiet ? "показать шапку · H" : "скрыть шапку · H"}
+          onClick={hide}
+        >
+          {quiet ? <PanelTopOpen /> : <PanelTopClose />}
+        </button>
       </div>
+      <div id="mapEditTools" />
+      {show && <Handles name="tree" />}
       {show && (
         <div className="treeBody">
           <input

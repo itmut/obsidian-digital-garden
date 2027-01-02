@@ -1,3 +1,4 @@
+import { Handles } from "./panels";
 import { createPortal } from "react-dom";
 import React, {
   useEffect,
@@ -520,7 +521,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       grabY = 0;
     mini.onpointerdown = (e) => {
       e.stopPropagation();
-      if ((e.target as HTMLElement).closest("button")) return;
+      if ((e.target as HTMLElement).closest("button,.panelHandles")) return;
       mini.setPointerCapture(e.pointerId);
       const b = frame.getBoundingClientRect();
       const inside =
@@ -537,6 +538,9 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       if (mini.hasPointerCapture(e.pointerId)) jump(e);
     };
     mini.onpointerup = (e) => e.stopPropagation();
+    let selectedAt = 0,
+      previousID = "",
+      lastID = "";
     function paint() {
       overview();
       raf = 0;
@@ -546,8 +550,18 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         else stop();
       }
       let active =
-        wire?.target || wire?.source || hover || latest.current.active;
+        wire?.target || wire?.source || latest.current.active || hover;
       const nbs = w.neighbors.get(active);
+      if (lastID !== active) {
+        previousID = lastID;
+        lastID = active;
+        selectedAt = performance.now();
+      }
+      const amount = reduced
+        ? 1
+        : Math.min(1, (performance.now() - selectedAt) / 195);
+      const oldNbs = w.neighbors.get(previousID);
+      if (amount < 1) queued();
       if (Math.round(z * 100) !== lastPct) {
         lastPct = pct.current = Math.round(z * 100);
         if (meter.current) meter.current.textContent = lastPct + "%";
@@ -776,7 +790,15 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
           gradient.addColorStop(1, b.color);
           c.strokeStyle = gradient;
         }
-        c.globalAlpha = highlight ? 0.98 : active ? 0.18 : 0.61;
+        const oldEdge =
+          previousID === a.id || previousID === b.id
+            ? 0.98
+            : previousID
+              ? 0.18
+              : 0.61;
+        c.globalAlpha =
+          oldEdge * (1 - amount) +
+          amount * (highlight ? 0.98 : active ? 0.18 : 0.61);
         c.lineWidth =
           (highlight ? 2.45 : 1.55) * Math.max(0.6, Math.pow(z, 0.65));
         c.lineCap = "round";
@@ -845,7 +867,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         );
         const dt = Math.min(50, Math.max(1, now - lastPaint));
         lastPaint = now;
-        const transition = reduced ? 1 : 1 - Math.exp(-dt / 57);
+        const transition = reduced ? 1 : 1 - Math.exp(-dt / 90);
         function writeLabel(r: {
           alpha: number;
           dx: number;
@@ -863,7 +885,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
           c.fillStyle = r.color;
           r.lines.forEach((l, i) => {
             const yy = y + (i - (r.lines.length - 1) / 2) * r.font * 1.24;
-            if (visible.length < 460 || leader.has(r.p.id)) {
+            if (visible.length < 460 || nbs?.has(r.p.id)) {
               c.lineWidth = 2.3;
               c.strokeStyle = "#111216";
               c.strokeText(l, x, yy);
@@ -879,7 +901,11 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
           const left = x - s / 2,
             top = y - s / 2;
           c.globalAlpha =
-            active && !lit && !near ? 0.32 : Math.min(1, k * 0.98);
+            (1 - amount) *
+              (previousID && previousID !== p.id && !oldNbs?.has(p.id)
+                ? 0.32
+                : Math.min(1, k * 0.98)) +
+            amount * (active && !lit && !near ? 0.32 : Math.min(1, k * 0.98));
           c.fillStyle = p.color;
           if (s < 3 && !t.cover && !lit && !selected.has(p.id))
             c.fillRect(left, top, s, s);
@@ -936,52 +962,6 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
               Number(nbs?.has(a.p.id) ?? false) ||
             b.p.degree - a.p.degree,
         );
-        const leader = new Map<string, Pt>();
-        const anchor = w.byId.get(active);
-        if (
-          anchor &&
-          active === latest.current.active &&
-          detail > 0 &&
-          z < 0.72 &&
-          W > 235
-        ) {
-          const ax = X(anchor),
-            ay = Y(anchor);
-          // Keep close neighbours in a fixed order on either side while zooming.
-          const cluster = labels.filter(
-            (a) => nbs?.has(a.p.id) && Math.hypot(a.x - ax, a.y - ay) / z < 530,
-          );
-          const amount = Math.max(0, Math.min(1, (0.61 - z) / 0.29));
-          const maxRows = Math.max(1, Math.min(6, Math.floor((H - 30) / 36)));
-          for (const direction of [-1, 1]) {
-            const col = cluster
-              .filter((a) => (a.x < ax ? -1 : 1) === direction)
-              .sort((a, b) => a.y - b.y)
-              .slice(0, maxRows);
-            const left = Math.max(
-              54,
-              Math.min(W - 54, ax + direction * Math.min(137, W * 0.31)),
-            );
-            const top = Math.max(
-              19,
-              Math.min(
-                H - 19 - 35 * (col.length - 1),
-                ay - 17.5 * (col.length - 1),
-              ),
-            );
-            col.forEach((a, i) => {
-              const shift =
-                direction * (Math.max(0, direction * (a.x - left)) + 0);
-              if (amount > 0.01)
-                leader.set(a.p.id, {
-                  x:
-                    (left + shift) * amount +
-                    (a.x + direction * 52) * (1 - amount),
-                  y: (top + 35 * i) * amount + a.y * (1 - amount),
-                });
-            });
-          }
-        }
         c.textAlign = "center";
         c.textBaseline = "middle";
         let count = 0;
@@ -1014,7 +994,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
           const weight = p.degree >= 3 ? 640 : 510;
           const font = Math.min(
             22,
-            Math.max(portrait ? 12 : 11, 15 * Math.pow(z * k, 0.32)),
+            Math.max(portrait ? 13 : 12, 16 * Math.pow(z * k, 0.32)),
           );
           const lines = [title];
           if (title.length > 14) {
@@ -1068,29 +1048,46 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
             rect = r;
             break;
           }
-          const call = leader.get(p.id);
-          if (
-            call &&
-            Math.abs(call.x - x) > ww / 2 + 6 &&
-            call.x >= ww / 2 + 2 &&
-            call.x <= W - ww / 2 - 2
-          ) {
-            const proposed = { x: call.x, y: call.y, w: ww, h: hh };
-            rect = proposed;
-            c.beginPath();
-            c.globalAlpha = 0.55;
-            c.strokeStyle = p.color;
-            c.lineWidth = 0.8;
-            c.moveTo(x, y);
-            c.lineTo(call.x - Math.sign(call.x - x) * (ww / 2 + 2), call.y);
-            c.stroke();
+          if (!rect && near && active === latest.current.active && z < 0.5) {
+            const dir = x < X(w.byId.get(active)!) ? -1 : 1;
+            for (const step of [0, -1, 1, -2, 2]) {
+              const r = {
+                x: x + dir * (ww / 2 + s / 2 + 6),
+                y: y + step * (hh + 3),
+                w: ww,
+                h: hh,
+              };
+              if (
+                r.x > ww / 2 &&
+                r.x < W - ww / 2 &&
+                r.y > hh / 2 &&
+                r.y < H - hh / 2 &&
+                !visit(r)
+              ) {
+                rect = r;
+                break;
+              }
+            }
           }
           if (!rect) continue;
           textHits.push({ ...rect, id: p.id });
           const target =
             (p.degree >= 7 ? 0.5 + 0.5 * f : f * f * (3 - 2 * f)) *
             (active && !lit && !near ? 0.42 : 1);
-          const prior = fade.get(p.id)?.alpha ?? 0;
+          const prevLabel = fade.get(p.id);
+          const prior = prevLabel?.alpha ?? 0;
+          if (prevLabel && prior > 0.04 && !reduced) {
+            const u = 1 - Math.exp(-dt / 65);
+            const dx = rect.x - x,
+              dy = rect.y - y;
+            rect.x = x + prevLabel.dx + (dx - prevLabel.dx) * u;
+            rect.y = y + prevLabel.dy + (dy - prevLabel.dy) * u;
+            if (
+              Math.abs(prevLabel.dx - dx) + Math.abs(prevLabel.dy - dy) > 0.6 &&
+              !wheelFrame
+            )
+              queued();
+          }
           const alpha = prior + (target - prior) * transition;
           const state = {
             alpha,
@@ -1279,6 +1276,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
     }
     const centre = () => inverse((W * 0.5 - ox) / z, (H * 0.5 - oy) / z);
     function tween(x: number, y: number, k: number, ms = 300) {
+      hover = "";
       stopWheel();
       goalZ = k;
       cancelAnimationFrame(anim);
@@ -1294,7 +1292,8 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         return;
       }
       function frame(now: number) {
-        let t = 1 - (1 - Math.max(0, Math.min(1, (now - start) / ms))) ** 3;
+        const progress = Math.max(0, Math.min(1, (now - start) / ms));
+        const t = progress * progress * (3 - 2 * progress);
         ox = u + (x - u) * t;
         oy = v + (y - v) * t;
         z = g + (k - g) * t;
@@ -1328,7 +1327,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         ms,
       );
     }
-    function focus(id: string, ms = 385) {
+    function focus(id: string, ms = 475) {
       const p = w.byId.get(id);
       if (!p) return;
       const neighborhood = Array.from(w.neighbors.get(id) || [])
@@ -1344,7 +1343,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         .sort((a, b) => a - b);
       const extent =
         distances[Math.max(0, Math.ceil(distances.length * 0.8) - 1)] || 0;
-      const k = Math.max(0.16, Math.min(0.95, 1 / extent));
+      const k = Math.max(0.16, Math.min(1.07, 1 / extent));
       tween(W / 2 - sx(p.home) * k, H / 2 - 14 - sy(p.home) * k, k, ms);
     }
     function resize() {
@@ -1379,9 +1378,14 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       c.setTransform(dpr, 0, 0, dpr, padX * dpr, padY * dpr);
       const ms = !first && (wasWidth !== W || wasHeight !== H) ? 300 : 0;
       if (!W || !H) return;
-      if (latest.current.active) focus(latest.current.active, ms);
-      else if (first || !drag) fit(ms);
-      else tween(W / 2 - sx(old) * z, H / 2 - sy(old) * z, z, 0);
+      if (first) {
+        if (latest.current.active) focus(latest.current.active, 0);
+        else fit(0);
+      } else if (root.parentElement?.querySelector(".gripped")) {
+        tween(ox + (W - wasWidth) * 0.5, oy + (H - wasHeight) * 0.5, z, 0);
+      } else if (latest.current.active) focus(latest.current.active, ms);
+      else if (wasWidth !== W) fit(ms);
+      else tween(ox + (W - wasWidth) * 0.5, oy + (H - wasHeight) * 0.5, z, 0);
       queued();
     }
     function zoom(factor: number, x = W / 2, y = H / 2, smooth = false) {
@@ -1401,7 +1405,8 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       wheelFrame = 0;
     }
     function wheelStep(now: number) {
-      const blend = 1 - Math.exp(-Math.max(1, now - previous) / 62);
+      hover = "";
+      const blend = 1 - Math.exp(-Math.max(1, now - previous) / 76);
       previous = now;
       const next =
         Math.abs(goalZ - z) < 0.001 ? goalZ : z + (goalZ - z) * blend;
@@ -1454,7 +1459,10 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
     }
     function down(e: PointerEvent) {
       box = root.getBoundingClientRect();
-      if ((e.target as HTMLElement).closest(".paintTools")) return;
+      if (
+        (e.target as HTMLElement).closest(".paintTools,.atlasMini,.boxSelect")
+      )
+        return;
       if (tool.current.pen && e.button === 0 && !e.shiftKey) {
         if (stroke) return;
         stopWheel();
@@ -1545,7 +1553,10 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       queued();
     }
     function move(e: PointerEvent) {
-      if ((e.target as HTMLElement).closest(".paintTools")) return;
+      if (
+        (e.target as HTMLElement).closest(".paintTools,.atlasMini,.boxSelect")
+      )
+        return;
       if (stroke && inkPointer === e.pointerId) {
         const p = unproject(local(e)),
           pts = stroke.points,
@@ -1815,110 +1826,113 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       }}
     >
       <div className="atlasMini" hidden title="обзор атласа">
-        <button
-          title="изменить размер мини-карты"
-          onClick={(e) => {
-            const el = e.currentTarget.parentElement!;
-            const big = el.classList.toggle("big");
-            e.currentTarget.textContent = big ? "−" : "+";
-          }}
-        >
-          +
+        <button className="miniPlus" title="изменить размер мини-карты">
+          ⤢
         </button>
+        <Handles name="mini" />
         <canvas width="540" height="360" />
         <i />
       </div>
-      {props.editor && !spatial && (
-        <div className="paintTools">
-          <button
-            title="рисовать на карте"
-            aria-pressed={pen}
-            onClick={() => {
-              penSet(!pen);
-              modeRef.current = false;
-              select(false);
-            }}
-          >
-            <PenLine />
-          </button>
-          {pen && (
-            <div className="inkTray">
-              <input
-                aria-label="цвет линии"
-                type="color"
-                value={brush.color}
-                onChange={(e) => setBrush({ ...brush, color: e.target.value })}
-              />
+      <div hidden ref={outline} className="selectionRect" />
+      {createPortal(
+        <>
+          {props.editor && !spatial && (
+            <button
+              className="boxSelect"
+              aria-pressed={selectMode}
+              title="выделить рамкой · Shift + перетаскивание"
+              onPointerDown={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
+              onClick={() => {
+                penSet(false);
+                modeRef.current = !modeRef.current;
+                select(modeRef.current);
+              }}
+            >
+              <BoxSelect />
+            </button>
+          )}
+          {props.editor && !spatial && (
+            <div className="paintTools">
               <button
-                title="чёрная линия"
-                onClick={() =>
-                  setBrush({ ...brush, color: "#000000", opacity: 1 })
-                }
+                title="рисовать на карте"
+                aria-pressed={pen}
+                onClick={() => {
+                  penSet(!pen);
+                  modeRef.current = false;
+                  select(false);
+                }}
               >
-                <i />
+                <PenLine />
               </button>
-              <button
-                title="прямая или от руки"
-                aria-pressed={brush.straight}
-                onClick={() =>
-                  setBrush({ ...brush, straight: !brush.straight })
-                }
-              >
-                {brush.straight ? "прямая" : "кисть"}
-              </button>
-              <button
-                title="пунктир"
-                aria-pressed={brush.dash}
-                onClick={() => setBrush({ ...brush, dash: !brush.dash })}
-              >
-                ┄
-              </button>
-              <input
-                title="толщина"
-                type="range"
-                min="1"
-                max="24"
-                value={brush.width}
-                onChange={(e) => setBrush({ ...brush, width: +e.target.value })}
-              />
-              <input
-                title="прозрачность"
-                type="range"
-                min=".1"
-                max="1"
-                step=".05"
-                value={brush.opacity}
-                onChange={(e) =>
-                  setBrush({ ...brush, opacity: +e.target.value })
-                }
-              />
-              <button
-                disabled={!props.ink.length}
-                title="убрать последний штрих"
-                onClick={() => props.paint(props.ink.slice(0, -1))}
-              >
-                <Undo2 />
-              </button>
+              {pen && (
+                <div className="inkTray">
+                  <input
+                    aria-label="цвет линии"
+                    type="color"
+                    value={brush.color}
+                    onChange={(e) =>
+                      setBrush({ ...brush, color: e.target.value })
+                    }
+                  />
+                  <button
+                    title="чёрная линия"
+                    onClick={() =>
+                      setBrush({ ...brush, color: "#000000", opacity: 1 })
+                    }
+                  >
+                    <i />
+                  </button>
+                  <button
+                    title="прямая или от руки"
+                    aria-pressed={brush.straight}
+                    onClick={() =>
+                      setBrush({ ...brush, straight: !brush.straight })
+                    }
+                  >
+                    {brush.straight ? "прямая" : "кисть"}
+                  </button>
+                  <button
+                    title="пунктир"
+                    aria-pressed={brush.dash}
+                    onClick={() => setBrush({ ...brush, dash: !brush.dash })}
+                  >
+                    ┄
+                  </button>
+                  <input
+                    title="толщина"
+                    type="range"
+                    min="1"
+                    max="24"
+                    value={brush.width}
+                    onChange={(e) =>
+                      setBrush({ ...brush, width: +e.target.value })
+                    }
+                  />
+                  <input
+                    title="прозрачность"
+                    type="range"
+                    min=".1"
+                    max="1"
+                    step=".05"
+                    value={brush.opacity}
+                    onChange={(e) =>
+                      setBrush({ ...brush, opacity: +e.target.value })
+                    }
+                  />
+                  <button
+                    disabled={!props.ink.length}
+                    title="убрать последний штрих"
+                    onClick={() => props.paint(props.ink.slice(0, -1))}
+                  >
+                    <Undo2 />
+                  </button>
+                </div>
+              )}
             </div>
           )}
-        </div>
-      )}
-      <div hidden ref={outline} className="selectionRect" />
-      {props.editor && !spatial && (
-        <button
-          className="boxSelect"
-          aria-pressed={selectMode}
-          title="выделить рамкой · Shift + перетаскивание"
-          onPointerDown={(e) => e.stopPropagation()}
-          onTouchEnd={(e) => e.stopPropagation()}
-          onClick={() => {
-            penSet(false);
-            modeRef.current = !modeRef.current;
-            select(modeRef.current);
-          }}
-        >
-          <BoxSelect />
-        </button>
+        </>,
+        document.getElementById("mapEditTools")!,
       )}
       <div
         className="world"
