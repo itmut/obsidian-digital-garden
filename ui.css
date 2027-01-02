@@ -2213,3 +2213,6 @@ main .work aside.gripped,main .work .explorer.gripped{z-index:16;user-select:non
 .inkTray button:disabled{opacity:.35}
 .inkTray button:not(:disabled):hover{background:#ffffff12}
 #mapEditTools .inkTray{width:min(310px,calc(100vw - 32px));max-height:65dvh;overflow:auto}
+main.edit>.cover{z-index:29}
+main.edit>.popup{z-index:30}
+@media(max-width:970px){main.edit>.popup{top:max(54px,calc(env(safe-area-inset-top) + 48px));max-height:calc(100dvh - 68px - env(safe-area-inset-top))}}
