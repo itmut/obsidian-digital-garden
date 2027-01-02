@@ -2018,3 +2018,20 @@ dialog.authorize button {
   background: #32343c;
   color: white;
 }
+.world.overview
+  .dot:not(.multi):not(.lit):not(.picked):not(.nearby)
+  .tile:not(.photo) {
+  box-shadow: none;
+  background: var(--fill);
+  transition: none;
+}
+.world.overview .dot,
+.world.overview .caption {
+  transition: none;
+}
+.world.overview .dot {
+  min-width: 0;
+  min-height: 0;
+  width: var(--s);
+  height: var(--s);
+}
