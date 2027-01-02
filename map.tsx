@@ -374,7 +374,9 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
     const queued = () => {
       if (!disposed && !raf) raf = requestAnimationFrame(paint);
     };
+    let returning = 0;
     function stop() {
+      returning = 0;
       motion = 0;
       pin = undefined;
       for (const p of w.points) {
@@ -385,7 +387,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       queued();
     }
     function run() {
-      motion = 60;
+      returning = performance.now(); motion = 60;
       queued();
     }
     const growth = new Map<string, { from: number; start: number }>();
@@ -472,7 +474,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       }
       mini.hidden =
         w.points.length < 12 ||
-        (!mini.matches(":active") &&
+        (!mini.matches(":active,.manualMini,.floating") &&
           spanX * z < W &&
           spanY * z < H &&
           Math.abs(ox + z * miniCenterX - W / 2) < (W - spanX * z) / 2 &&
@@ -497,14 +499,10 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
           );
         });
       }
-      frame.style.transform =
-        "translate(" +
-        (mx - (ox * ratio) / z) +
-        "px," +
-        (my - (oy * ratio) / z) +
-        "px)";
-      frame.style.width = (W * ratio) / z + "px";
-      frame.style.height = (H * ratio) / z + "px";
+      frame.style.left = (mx - ox*ratio/z)/1.8 + "%";
+      frame.style.top = (my - oy*ratio/z)/1.2 + "%";
+      frame.style.width = W*ratio/z/1.8 + "%";
+      frame.style.height = H*ratio/z/1.2 + "%";
     }
     function jump(e: PointerEvent) {
       const b = mini.getBoundingClientRect();
@@ -545,12 +543,23 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       overview();
       raf = 0;
       if (motion) {
-        const speed = tick(w, pin);
-        if (pin || (--motion && speed > 0.018)) queued();
-        else stop();
+        if (pin) { tick(w, pin); queued(); }
+        else {
+          const now = performance.now();
+          const decay = Math.exp(-Math.min(34, now - returning) / 118);
+          returning = now;
+          let remaining = 0;
+          for (const p of w.points) {
+            p.x = p.home.x + (p.x-p.home.x)*decay;
+            p.y = p.home.y + (p.y-p.home.y)*decay;
+            p.vx = p.vy = 0;
+            remaining = Math.max(remaining,Math.abs(p.x-p.home.x),Math.abs(p.y-p.home.y));
+          }
+          if (!reduced && remaining*z > .12) queued(); else stop();
+        }
       }
       let active =
-        wire?.target || wire?.source || latest.current.active || hover;
+        tool.current.pen ? "" : wire?.target || wire?.source || latest.current.active || hover;
       const nbs = w.neighbors.get(active);
       if (lastID !== active) {
         previousID = lastID;
@@ -717,7 +726,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
             "multi",
             latest.current.editor && selected.has(p.id),
           );
-          e.classList.toggle("picked", p.id === latest.current.active);
+          e.classList.toggle("picked", !tool.current.pen && p.id === latest.current.active);
           e.classList.toggle("lit", lit);
           e.classList.toggle("nearby", !!nbs?.has(p.id));
           e.classList.toggle("faint", !!active && !lit && !nbs?.has(p.id));
@@ -1343,7 +1352,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         .sort((a, b) => a - b);
       const extent =
         distances[Math.max(0, Math.ceil(distances.length * 0.8) - 1)] || 0;
-      const k = Math.max(0.16, Math.min(1.07, 1 / extent));
+      const k = Math.max(0.16, Math.min(.91, .86 / extent));
       tween(W / 2 - sx(p.home) * k, H / 2 - 14 - sy(p.home) * k, k, ms);
     }
     function resize() {
@@ -1383,8 +1392,8 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         else fit(0);
       } else if (root.parentElement?.querySelector(".gripped")) {
         tween(ox + (W - wasWidth) * 0.5, oy + (H - wasHeight) * 0.5, z, 0);
-      } else if (latest.current.active) focus(latest.current.active, ms);
-      else if (wasWidth !== W) fit(ms);
+      } else if (latest.current.active && wasWidth !== W) focus(latest.current.active, ms);
+      else if (wasWidth !== W) tween(ox+(W-wasWidth)/2,oy+(H-wasHeight)/2,z,ms);
       else tween(ox + (W - wasWidth) * 0.5, oy + (H - wasHeight) * 0.5, z, 0);
       queued();
     }
@@ -1417,7 +1426,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       wheelFrame = z === goalZ ? 0 : requestAnimationFrame(wheelStep);
     }
     function wheel(e: WheelEvent) {
-      if ((e.target as HTMLElement).closest("nav,.boxSelect")) return;
+      if ((e.target as HTMLElement).closest("nav,.boxSelect,.atlasMini,.panelHandles")) return;
       e.preventDefault();
       if (corner || drag || wire || stroke) return;
       cancelAnimationFrame(anim);
@@ -1463,7 +1472,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         (e.target as HTMLElement).closest(".paintTools,.atlasMini,.boxSelect")
       )
         return;
-      if (tool.current.pen && e.button === 0 && !e.shiftKey) {
+      if (tool.current.pen && e.button === 0 ) {
         if (stroke) return;
         stopWheel();
         cancelAnimationFrame(anim);
@@ -1494,7 +1503,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
         !space && e.button === 2 && latest.current.editor && !!target(e);
       if (
         (!drawing && e.button !== 0) ||
-        (e.target as HTMLElement).closest("nav,.boxSelect")
+        (e.target as HTMLElement).closest("nav,.boxSelect,.atlasMini,.panelHandles")
       )
         return;
       stopWheel();
@@ -1572,7 +1581,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       }
       if (!pointers.has(e.pointerId)) {
         if (e.pointerType === "mouse" && !drag && !fast) {
-          const h = target(e);
+          const h = tool.current.pen ? "" : target(e);
           if (h !== hover) {
             hover = h;
             queued();
@@ -1760,6 +1769,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
       fit,
       focus,
       centre,
+      cancelTool: () => { hover = ""; cancel(); },
       flush: stop,
       absolute: (value: number) => zoom(value / z, W / 2, H / 2, true),
       zoom: (n: number) => zoom(n, W / 2, H / 2, true),
@@ -1808,7 +1818,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
     a.queue();
     if (props.active) a.focus(props.active);
   }, [props.active]);
-  useEffect(() => agent.current.queue(), [graph, props.ink]);
+  useEffect(() => agent.current.queue(), [graph, props.ink, pen]);
   const previousBranch = useRef(props.branch);
   useEffect(() => {
     if (previousBranch.current !== props.branch) {
@@ -1819,7 +1829,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
   }, [props.branch]);
   return (
     <div
-      className="board"
+      className={tool.current.pen ? "board inking" : "board"}
       ref={el}
       onContextMenu={(e) => {
         if (props.editor) e.preventDefault();
@@ -1858,6 +1868,7 @@ export const MapView = forwardRef<Actions, Props>(function MapView(props, ref) {
                 title="рисовать на карте"
                 aria-pressed={pen}
                 onClick={() => {
+                  if (!pen) agent.current.cancelTool();
                   penSet(!pen);
                   modeRef.current = false;
                   select(false);

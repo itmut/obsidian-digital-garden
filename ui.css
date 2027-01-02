@@ -2185,3 +2185,27 @@ main .work aside.gripped,main .work .explorer.gripped{z-index:16;user-select:non
 .explorer.unfolded #mapEditTools{grid-area:1/2}
 .explorer.unfolded:has(.isolate[aria-pressed=true]),.explorer.unfolded[style*="width"]{padding-top:20px}
 .explorer.unfolded:has(.isolate[aria-pressed=true])>.panelHandles button,.explorer.unfolded[style*="width"]>.panelHandles button{top:0}
+.board{background-image:radial-gradient(circle,#aaaec024 .8px,transparent 1px);background-size:22px 22px}
+.board.inking,.board.inking *{user-select:none;-webkit-user-select:none;cursor:crosshair}
+.board.inking .world{pointer-events:none}
+.board.inking .world *{pointer-events:none!important}
+.panelBottom{position:absolute;height:9px;bottom:0;left:8px;right:8px;z-index:9;cursor:ns-resize;touch-action:none}
+.panelBottom:after{content:"";position:absolute;left:calc(50% - 18px);width:36px;bottom:2px;height:3px;border-radius:4px;background:#888b9988}
+.explorer:not(.unfolded)>.panelHandles{position:static;transform:none;margin-right:5px}
+.explorer:not(.unfolded) :is(.panelResize,.panelBottom){display:none}
+.explorer:not(.unfolded) .panelMove,.atlasMini .panelHandles button.panelMove{width:26px}
+.work aside[style*="height"]{align-self:flex-start;max-height:100%}
+.work aside[style*="height"] .panelHome,.explorer[style*="height"] .panelHome{display:flex}
+.atlasMini .panelHandles button.panelHome{left:32px;width:17px;height:17px}
+.atlasMini .panelHome svg{width:11px;height:11px}
+.atlasMini .miniPlus{display:grid;place-items:center;min-width:0;width:24px;height:24px;border:1px solid #ffffff24;border-radius:5px;font:18px/1 sans-serif;touch-action:manipulation}
+.atlasMini .miniPlus[aria-pressed=true]{color:#ff8279}
+.atlasMini:not(.gripped){transition:width .2s ease,height .2s ease}
+.level input[type=range],.inkTray input[type=range]{appearance:none;background:transparent;height:22px;min-height:0;padding:0;cursor:pointer}
+:is(.level,.inkTray) input[type=range]::-webkit-slider-runnable-track{background:#60636d;height:3px;border-radius:2px}
+:is(.level,.inkTray) input[type=range]::-webkit-slider-thumb{appearance:none;background:#ececf2;width:11px;height:11px;margin-top:-4px;border-radius:50%}
+:is(.level,.inkTray) input[type=range]::-moz-range-track{height:3px;background:#60636d}
+:is(.level,.inkTray) input[type=range]::-moz-range-thumb{width:10px;height:10px;border:0;background:#ececf2}
+@media(prefers-reduced-motion:reduce){.atlasMini:not(.gripped){transition:none}}
+.atlasMini i{right:auto;bottom:auto}
+.work aside,.work aside .inner,.treeList,.inkTray{overscroll-behavior:contain}

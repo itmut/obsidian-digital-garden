@@ -146,7 +146,7 @@ export function Explorer({
         </button>
       </div>
       <div id="mapEditTools" />
-      {show && <Handles name="tree" />}
+      <Handles name="tree" />
       {show && (
         <div className="treeBody">
           <input
